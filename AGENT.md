@@ -3,7 +3,7 @@
 - **项目目标**：AI Agent 驱动的 SVG GUI 原型设计与预览管理平台（默认端口 `31209`，单端口统一托管前端静态界面、REST API、WebSocket 与 MCP Streamable HTTP 服务端）。
 - **核心原则与边界**：
   - 修改项目功能与结构时，必须同步更新本文件（`AGENT.md`）与 `README.md`。
-  - **物理文件即真相**：SVG 原型以物理 `.svg` 文件形式保存在 `data/projects/{project_id}/{pc|mobile}/`，历史快照集中保存在 `data/history/`，软删除文件保存在 `data/trash/`，元数据、系统配置与审计日志保存在 `data/db/platform.sqlite`（使用 Node 22+ 原生 `node:sqlite`）。
+  - **物理文件即真相**：SVG 原型以物理 `.svg` 文件形式保存在 `data/projects/{project_id}/{pc|mobile}/`，历史快照集中保存在 `data/history/`，数据库 `svg_versions.snapshot_path` 保存基于 `DATA_DIR/history/{project_id}/` 的相对路径（如 `pc/{hash}/v1_xxx.svg`），软删除文件保存在 `data/trash/`，元数据、系统配置与审计日志保存在 `data/db/platform.sqlite`（使用 Node 22+ 原生 `node:sqlite`）。
   - **路径安全**：所有文件路径必须经过 `pathGuard.ts` 校验（严格限定在目标项目的 `pc/` 或 `mobile/` 内，禁止 `../` 越权访问，SVG 文件强制 `.svg` 后缀）。
   - **XML 校验**：任何写入/修改 SVG（`write_svg`、`patch_svg`、`PUT /api/projects/:id/svg`）落盘前必须通过 `fast-xml-parser` 校验 XML 合法性且根节点为 `<svg>`。
   - **安全红线**：MCP 工具严禁提供删除项目功能，删除项目仅允许前端人工二次确认执行；前端渲染 SVG 必须经 `DOMPurify` 清洗（禁用 `<script>` 与 `on*` 属性，保留 `<style>`、`<a href>`、`data-action`）。
@@ -24,7 +24,7 @@
 - `server/utils/pathGuard.ts`：项目 ID、端类型与相对路径安全校验，防止目录穿越。
 - `server/utils/xmlValidator.ts`：`fast-xml-parser` XML 语法与 `<svg>` 根节点强校验，返回精确行列号错误。
 - `server/utils/linkParser.ts`：解析 SVG 内 `<a href>` / `xlink:href` / `data-action="back"` 与尺寸，计算跳转归一化路径与断链状态。
-- `server/utils/network.ts`：来源 IP 解析及本地/私网 IPv4/IPv6 判定。
+- `server/utils/network.ts`：来源 IP 解析（连接来源为内网/本地 IP 时读取 `X-Real-IP` 处理反向代理）及本地/私网 IPv4/IPv6 判定。
 - `server/services/wsHub.ts`：WebSocket 连接管理与事件广播（`PROJECT_UPDATED`、`SVG_UPDATED`、`MCP_LOG_NEW`）。
 - `server/services/projectService.ts`：项目 CRUD、统计摘要及 `archiver` ZIP 打包导出（支持 `pure` 纯净模式与 `preview` 离线 `index.html` 预览模式）。
 - `server/services/svgService.ts`：SVG 读写、`patch_svg` 局部替换、目录树与拓扑构建、历史版本快照与无损回滚、软删除与回收站恢复。

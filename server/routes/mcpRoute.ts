@@ -3,7 +3,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
-import { extractClientIp } from '../utils/network.js';
+import { resolveClientIp } from '../utils/network.js';
 import {
   extractTokenFromFastifyRequest,
   getEffectiveTokenConfig,
@@ -30,7 +30,7 @@ function authenticateMcpRequest(
   reply: FastifyReply,
   tokenParam?: string
 ): McpRequestContext | null {
-  const clientIp = extractClientIp(req.ip || req.raw.socket?.remoteAddress);
+  const clientIp = resolveClientIp(req.raw.socket?.remoteAddress || req.ip, req.headers);
   const { token: effectiveToken } = getEffectiveTokenConfig();
 
   // 未设置 Token：默认允许所有访问

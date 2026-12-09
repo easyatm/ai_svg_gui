@@ -2,6 +2,7 @@
 import { Moon, Sun, Trash2, Code2, Download, Activity, ArrowLeft } from 'lucide-vue-next';
 import { useAppStore } from '../stores/appStore';
 import { useProjectStore } from '../stores/projectStore';
+import BrandLogo from './BrandLogo.vue';
 import type { WorkspaceViewMode } from '../types';
 
 const emit = defineEmits<{
@@ -40,11 +41,7 @@ function onSelectProject(event: Event) {
       <div class="h-4 w-px bg-[var(--border-color)] shrink-0" />
 
       <div class="flex items-center gap-2 min-w-0">
-        <div class="w-5 h-5 rounded-[5px] bg-[#007AFF] flex items-center justify-center shrink-0">
-          <svg viewBox="0 0 16 16" class="w-3 h-3">
-            <path d="M4 8 L8 4 L12 8 L8 12 Z" fill="#FFFFFF" />
-          </svg>
-        </div>
+        <BrandLogo :size="22" />
 
         <select
           :value="projectStore.currentProjectId || ''"

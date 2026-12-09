@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Moon, Sun, Settings2, Lock, Unlock } from 'lucide-vue-next';
 import { useAppStore } from '../stores/appStore';
+import BrandLogo from './BrandLogo.vue';
 
 const appStore = useAppStore();
 
@@ -18,11 +19,7 @@ function handleLockSession() {
         class="flex items-center gap-2.5 text-left cursor-pointer"
         @click="appStore.pageMode = 'dashboard'"
       >
-        <div class="w-7 h-7 rounded-[7px] bg-[#007AFF] flex items-center justify-center shrink-0">
-          <svg viewBox="0 0 20 20" class="w-4 h-4">
-            <path d="M4 10 L10 4 L16 10 L10 16 Z" fill="#FFFFFF" />
-          </svg>
-        </div>
+        <BrandLogo :size="28" />
         <span class="text-[16px] font-bold tracking-tight app-text">SVG Studio</span>
         <span class="px-2 py-0.5 rounded-[5px] app-muted text-[11px] font-medium app-text-sec">
           AI GUI 平台

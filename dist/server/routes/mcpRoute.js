@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
-import { extractClientIp } from '../utils/network.js';
+import { resolveClientIp } from '../utils/network.js';
 import { extractTokenFromFastifyRequest, getEffectiveTokenConfig, verifyAccessToken } from '../services/authService.js';
 import { registerGuiMcpTools } from '../mcp/registerTools.js';
 const sessions = new Map();
@@ -13,7 +13,7 @@ const sessions = new Map();
  *   - 必须通过 /mcp/gui/{token} 路径或 Header (Authorization Bearer / X-Access-Token) / ?token= 校验通过
  */
 function authenticateMcpRequest(req, reply, tokenParam) {
-    const clientIp = extractClientIp(req.ip || req.raw.socket?.remoteAddress);
+    const clientIp = resolveClientIp(req.raw.socket?.remoteAddress || req.ip, req.headers);
     const { token: effectiveToken } = getEffectiveTokenConfig();
     // 未设置 Token：默认允许所有访问
     if (!effectiveToken) {

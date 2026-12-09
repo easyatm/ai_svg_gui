@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import {
   ArrowLeft,
   ArrowRight,
@@ -19,7 +19,8 @@ import { api } from '../api/client';
 import { copyToClipboard, downloadTextFile, formatBytes, formatRelativeTime } from '../utils/download';
 import DirectoryTreeNode from './DirectoryTreeNode.vue';
 import SvgRenderer from './SvgRenderer.vue';
-import MobileShell, { type MobileDevicePreset } from './MobileShell.vue';
+import MobileShell from './MobileShell.vue';
+import type { SvgVersionDetail } from '../types';
 
 const appStore = useAppStore();
 const projectStore = useProjectStore();
@@ -27,11 +28,43 @@ const projectStore = useProjectStore();
 const filterMode = ref<'all' | 'connected' | 'orphan'>('all');
 const highlightHotspots = ref(false);
 const zoomScale = ref(1);
-const mobilePreset = ref<MobileDevicePreset>('default');
+const framelessMobile = ref(false);
 const inspectorTab = ref<'links' | 'history'>('links');
+const previewingVersion = ref<SvgVersionDetail | null>(null);
+const loadingPreview = ref(false);
 
 const activeNode = computed(() => projectStore.activeNode);
 const structure = computed(() => projectStore.structure);
+
+const displayedSvgContent = computed(() => {
+  if (previewingVersion.value) return previewingVersion.value.svgContent;
+  return activeNode.value?.svgContent || '';
+});
+
+watch(
+  () => [projectStore.activeSvgPath, projectStore.currentPlatform, projectStore.currentProjectId],
+  () => {
+    previewingVersion.value = null;
+  }
+);
+
+async function handlePreviewVersion(versionId: number, index: number) {
+  if (!projectStore.currentProjectId) return;
+  if (index === 0) {
+    previewingVersion.value = null;
+    return;
+  }
+  loadingPreview.value = true;
+  try {
+    const res = await api.getHistoryVersion(projectStore.currentProjectId, versionId);
+    previewingVersion.value = res.version;
+    appStore.showToast(`正在预览历史版本 v${res.version.version}`, 'info');
+  } catch (err) {
+    appStore.showToast(err instanceof Error ? err.message : '加载历史版本失败', 'error');
+  } finally {
+    loadingPreview.value = false;
+  }
+}
 
 function handleSvgNavigate(targetPath: string) {
   if (!structure.value) return;
@@ -231,20 +264,20 @@ function resetZoom() {
 
           <!-- Controls -->
           <div class="flex items-center gap-1.5 shrink-0">
-            <!-- Mobile Device Preset -->
-            <select
+            <!-- Mobile Shell Toggle -->
+            <button
               v-if="projectStore.currentPlatform === 'mobile'"
-              v-model="mobilePreset"
-              class="h-7 px-2 rounded-md app-subtle border app-border text-[11px] app-text outline-none cursor-pointer"
-              title="切换移动端预览壳体机型"
+              class="h-7 px-2.5 rounded-md border text-[11px] font-medium transition cursor-pointer"
+              :class="
+                !framelessMobile
+                  ? 'bg-[#EEF5FF] border-[#B3D7FF] text-[#007AFF] dark:bg-blue-950/50 dark:border-blue-700'
+                  : 'app-surface app-border app-text-sec hover:app-subtle'
+              "
+              title="切换 iPhone 16 Pro 壳体 / 无边框"
+              @click="framelessMobile = !framelessMobile"
             >
-              <option value="default">项目默认壳体</option>
-              <option value="iphone15">iPhone 15 (390×844)</option>
-              <option value="iphonese">iPhone SE (375×667)</option>
-              <option value="promax">Pro Max (430×932)</option>
-              <option value="android">Android (360×800)</option>
-              <option value="frameless">无手机边框</option>
-            </select>
+              {{ framelessMobile ? '无边框' : 'iPhone 16 Pro' }}
+            </button>
 
             <!-- Hotspot Toggle -->
             <button
@@ -310,13 +343,13 @@ function resetZoom() {
         >
           <MobileShell
             v-if="projectStore.currentPlatform === 'mobile'"
-            :preset="mobilePreset"
-            :project-viewport="projectStore.currentProject?.mobile_viewport || '390x844'"
+            :frameless="framelessMobile"
           >
             <SvgRenderer
-              :svg-content="activeNode.svgContent"
+              :svg-content="displayedSvgContent"
               :current-path="activeNode.path"
               :highlight-hotspots="highlightHotspots"
+              :interactive="!previewingVersion"
               @navigate="handleSvgNavigate"
               @back="handleSvgBack"
             />
@@ -327,9 +360,10 @@ function resetZoom() {
             class="bg-white rounded-lg shadow-[0_8px_30px_rgba(0,0,0,0.08)] border border-[#D8DCE3] overflow-hidden"
           >
             <SvgRenderer
-              :svg-content="activeNode.svgContent"
+              :svg-content="displayedSvgContent"
               :current-path="activeNode.path"
               :highlight-hotspots="highlightHotspots"
+              :interactive="!previewingVersion"
               @navigate="handleSvgNavigate"
               @back="handleSvgBack"
             />
@@ -501,23 +535,34 @@ function resetZoom() {
         <div
           v-for="(ver, i) in projectStore.currentHistory"
           :key="ver.id"
-          class="rounded-lg border p-3 transition"
+          class="rounded-lg border p-3 transition cursor-pointer"
           :class="
-            i === 0
-              ? 'bg-[#EEF5FF]/70 border-[#B3D7FF] dark:bg-blue-950/30 dark:border-blue-800'
-              : 'app-surface app-border'
+            previewingVersion?.id === ver.id || (!previewingVersion && i === 0)
+              ? 'bg-[#EEF5FF]/80 border-[#007AFF] ring-1 ring-[#007AFF]/40 dark:bg-blue-950/35 dark:border-blue-600'
+              : 'app-surface app-border hover:border-[#B3D7FF]'
           "
+          @click="handlePreviewVersion(ver.id, i)"
         >
           <div class="flex items-center justify-between gap-2 mb-1.5">
             <div class="flex items-center gap-1.5">
               <span
                 class="px-1.5 py-0.5 rounded text-[11px] font-mono font-semibold"
-                :class="i === 0 ? 'bg-[#007AFF] text-white' : 'app-muted app-text'"
+                :class="
+                  previewingVersion?.id === ver.id || (!previewingVersion && i === 0)
+                    ? 'bg-[#007AFF] text-white'
+                    : 'app-muted app-text'
+                "
               >
                 v{{ ver.version }}
               </span>
               <span class="text-xs font-semibold app-text">
                 {{ ver.author === 'ai_mcp' ? 'MCP AI' : '前端编辑' }}
+              </span>
+              <span
+                v-if="previewingVersion?.id === ver.id"
+                class="text-[10px] text-[#007AFF] font-semibold"
+              >
+                预览中
               </span>
             </div>
             <span class="text-[11px] app-text-muted">{{ formatRelativeTime(ver.created_at) }}</span>
@@ -528,14 +573,14 @@ function resetZoom() {
           <div class="flex items-center gap-2">
             <button
               class="h-6 px-2.5 rounded app-subtle border app-border text-[11px] app-text hover:border-[#007AFF] cursor-pointer"
-              @click="projectStore.openEditor(ver.id)"
+              @click.stop="projectStore.openEditor(ver.id)"
             >
-              {{ i === 0 ? '在编辑器打开' : 'Diff / 预览' }}
+              {{ i === 0 ? '在编辑器打开' : 'Diff 对比' }}
             </button>
             <button
               v-if="i > 0"
               class="h-6 px-2.5 rounded app-surface border app-border text-[11px] text-[#007AFF] hover:bg-[#EEF5FF] cursor-pointer"
-              @click="handleQuickRollback(ver.id, ver.version)"
+              @click.stop="handleQuickRollback(ver.id, ver.version)"
             >
               回滚到此版
             </button>

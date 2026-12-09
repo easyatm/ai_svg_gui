@@ -1,7 +1,7 @@
 {
 	"mcpServers": {
 		"gui_mcp": {
-			"url": "http://192.168.2.1:31209/mcp/gui",
+			"url": "https://gui.atm.ink/mcp/gui/Fvub4PpQkVxTKUU",
 			"type": "http"
 		}
 	}

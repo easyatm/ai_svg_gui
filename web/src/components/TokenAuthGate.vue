@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { ref } from 'vue';
-import { Lock, KeyRound, ArrowRight } from 'lucide-vue-next';
+import { KeyRound, ArrowRight } from 'lucide-vue-next';
 import { useAppStore } from '../stores/appStore';
+import BrandLogo from './BrandLogo.vue';
 
 const emit = defineEmits<{
   (e: 'unlocked'): void;
@@ -36,9 +37,7 @@ async function handleSubmit() {
   <div class="min-h-screen w-screen flex items-center justify-center p-4 stage-dots">
     <div class="w-full max-w-md app-surface border app-border rounded-2xl shadow-xl overflow-hidden">
       <div class="px-6 pt-7 pb-5 border-b app-border flex items-center gap-3">
-        <div class="w-10 h-10 rounded-xl bg-[#007AFF] flex items-center justify-center shrink-0 shadow-xs">
-          <Lock class="w-5 h-5 text-white" />
-        </div>
+        <BrandLogo :size="40" />
         <div>
           <h1 class="text-base font-bold app-text">SVG Studio 访问验证</h1>
           <p class="text-xs app-text-sec mt-0.5">当前服务已启用 Token 保护，请输入访问密钥以继续</p>

@@ -27,10 +27,16 @@ const saving = ref(false);
 const diffMode = ref(false);
 const previewScale = ref(0.85);
 const comparedVersion = ref<SvgVersionDetail | null>(null);
+const previewingVersion = ref<SvgVersionDetail | null>(null);
 const loadingVersion = ref(false);
 
 const activeNode = computed(() => projectStore.activeNode);
 const historyList = computed(() => projectStore.currentHistory);
+
+const displayedPreviewSvg = computed(() => {
+  if (previewingVersion.value) return previewingVersion.value.svgContent;
+  return codeText.value;
+});
 
 // 前端实时 XML 语法预检
 const clientXmlCheck = computed(() => {
@@ -162,12 +168,33 @@ async function handleSave() {
   }
 }
 
+async function previewHistoryVersion(versionId: number, idx: number) {
+  if (!projectStore.currentProjectId) return;
+  if (idx === 0) {
+    previewingVersion.value = null;
+    diffMode.value = false;
+    return;
+  }
+  loadingVersion.value = true;
+  try {
+    const res = await api.getHistoryVersion(projectStore.currentProjectId, versionId);
+    previewingVersion.value = res.version;
+    diffMode.value = false;
+    appStore.showToast(`正在预览历史版本 v${res.version.version}`, 'info');
+  } catch (err) {
+    appStore.showToast(err instanceof Error ? err.message : '读取历史版本失败', 'error');
+  } finally {
+    loadingVersion.value = false;
+  }
+}
+
 async function selectHistoryForDiff(versionId: number) {
   if (!projectStore.currentProjectId) return;
   loadingVersion.value = true;
   try {
     const res = await api.getHistoryVersion(projectStore.currentProjectId, versionId);
     comparedVersion.value = res.version;
+    previewingVersion.value = null;
     diffMode.value = true;
   } catch (err) {
     appStore.showToast(err instanceof Error ? err.message : '读取历史版本失败', 'error');
@@ -198,6 +225,7 @@ async function handleRollback(versionId: number, versionNum: number) {
     });
     appStore.showToast(`已无损回滚至 v${versionNum}，生成全新版本 v${res.version}`);
     diffMode.value = false;
+    previewingVersion.value = null;
     await projectStore.fetchStructure();
     if (projectStore.activeNode) {
       setEditorContent(projectStore.activeNode.svgContent);
@@ -253,6 +281,7 @@ watch(
     if (nextPath && nextPath !== prevPath && activeNode.value) {
       setEditorContent(activeNode.value.svgContent);
       comparedVersion.value = null;
+      previewingVersion.value = null;
       diffMode.value = false;
     }
   }
@@ -366,11 +395,22 @@ onBeforeUnmount(() => {
           <div class="h-[38px] app-surface border app-border rounded-[9px] px-3 flex items-center justify-between text-xs">
             <div class="flex items-center gap-2">
               <span class="font-semibold app-text">
-                {{ diffMode ? `源码 Diff 对比 (对比 v${comparedVersion?.version || '?'})` : '实时渲染预览' }}
+                <template v-if="diffMode">源码 Diff 对比 (对比 v{{ comparedVersion?.version || '?' }})</template>
+                <template v-else-if="previewingVersion">
+                  历史版本图片预览 (v{{ previewingVersion.version }})
+                </template>
+                <template v-else>实时渲染预览</template>
               </span>
               <span v-if="!diffMode" class="font-mono text-[11px] app-text-muted">
                 {{ Math.round(previewScale * 100) }}%
               </span>
+              <button
+                v-if="!diffMode && previewingVersion"
+                class="h-6 px-2 rounded bg-[#EEF5FF] text-[#007AFF] text-[11px] font-medium hover:bg-[#DCEBFF] cursor-pointer dark:bg-blue-950/50"
+                @click="previewingVersion = null"
+              >
+                回到实时预览
+              </button>
             </div>
 
             <div class="flex items-center gap-1.5">
@@ -441,15 +481,11 @@ onBeforeUnmount(() => {
             class="origin-top transition-transform duration-100"
             :style="{ transform: `scale(${previewScale})` }"
           >
-            <MobileShell
-              v-if="projectStore.currentPlatform === 'mobile'"
-              preset="default"
-              :project-viewport="projectStore.currentProject?.mobile_viewport || '390x844'"
-            >
-              <SvgRenderer :svg-content="codeText" :interactive="false" />
+            <MobileShell v-if="projectStore.currentPlatform === 'mobile'">
+              <SvgRenderer :svg-content="displayedPreviewSvg" :interactive="false" />
             </MobileShell>
             <div v-else class="bg-white rounded-lg shadow-md border border-[#D8DCE3] overflow-hidden">
-              <SvgRenderer :svg-content="codeText" :interactive="false" />
+              <SvgRenderer :svg-content="displayedPreviewSvg" :interactive="false" />
             </div>
           </div>
         </div>
@@ -466,23 +502,34 @@ onBeforeUnmount(() => {
           <div
             v-for="(ver, idx) in historyList"
             :key="ver.id"
-            class="rounded-lg border p-3 transition"
+            class="rounded-lg border p-3 transition cursor-pointer"
             :class="
-              idx === 0
-                ? 'bg-[#EEF5FF]/80 border-[#B3D7FF] dark:bg-blue-950/40 dark:border-blue-800'
-                : 'app-surface app-border'
+              previewingVersion?.id === ver.id || (!previewingVersion && !diffMode && idx === 0)
+                ? 'bg-[#EEF5FF]/80 border-[#007AFF] ring-1 ring-[#007AFF]/40 dark:bg-blue-950/40 dark:border-blue-600'
+                : 'app-surface app-border hover:border-[#B3D7FF]'
             "
+            @click="previewHistoryVersion(ver.id, idx)"
           >
             <div class="flex items-center justify-between gap-2 mb-1.5">
               <div class="flex items-center gap-1.5">
                 <span
                   class="px-1.5 py-0.5 rounded text-[11px] font-mono font-semibold"
-                  :class="idx === 0 ? 'bg-[#007AFF] text-white' : 'app-muted app-text'"
+                  :class="
+                    previewingVersion?.id === ver.id || (!previewingVersion && !diffMode && idx === 0)
+                      ? 'bg-[#007AFF] text-white'
+                      : 'app-muted app-text'
+                  "
                 >
                   v{{ ver.version }}
                 </span>
                 <span class="text-xs font-semibold app-text">
                   {{ ver.author === 'ai_mcp' ? 'MCP AI' : '前端手动编辑' }}
+                </span>
+                <span
+                  v-if="previewingVersion?.id === ver.id"
+                  class="text-[10px] text-[#007AFF] font-semibold"
+                >
+                  预览中
                 </span>
               </div>
               <span class="text-[11px] font-mono app-text-muted">{{ formatDateTime(ver.created_at, true) }}</span>
@@ -501,21 +548,21 @@ onBeforeUnmount(() => {
               </span>
               <button
                 class="h-6 px-2 rounded app-subtle border app-border text-[11px] app-text hover:border-[#007AFF] cursor-pointer"
-                @click="selectHistoryForDiff(ver.id)"
+                @click.stop="selectHistoryForDiff(ver.id)"
               >
                 Diff
               </button>
               <button
                 v-if="idx > 0"
                 class="h-6 px-2 rounded app-subtle border app-border text-[11px] app-text hover:border-[#007AFF] cursor-pointer"
-                @click="loadHistoryToEditor(ver.id, ver.version)"
+                @click.stop="loadHistoryToEditor(ver.id, ver.version)"
               >
                 载入编辑
               </button>
               <button
                 v-if="idx > 0"
                 class="h-6 px-2 rounded app-surface border app-border text-[11px] text-[#007AFF] hover:bg-[#EEF5FF] flex items-center gap-1 cursor-pointer"
-                @click="handleRollback(ver.id, ver.version)"
+                @click.stop="handleRollback(ver.id, ver.version)"
               >
                 <RotateCcw class="w-3 h-3" />
                 回滚到此版

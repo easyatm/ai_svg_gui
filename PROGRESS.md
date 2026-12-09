@@ -25,7 +25,7 @@
 
 ### 2. 数据库 (`node:sqlite`)
 - [x] `projects` 表（`id`, `name`, `description`, `pc_viewport`, `mobile_viewport`, `created_at`, `updated_at`）
-- [x] `svg_versions` 表（`id`, `project_id`, `platform`, `file_path`, `version`, `snapshot_path`, `author`, `commit_message`, `created_at`）
+- [x] `svg_versions` 表（`id`, `project_id`, `platform`, `file_path`, `version`, `snapshot_path` 为基于 `DATA_DIR/history/{project_id}/` 的相对路径, `author`, `commit_message`, `created_at`）
 - [x] `svg_trash` 表（`id`, `project_id`, `platform`, `original_path`, `trash_file_path`, `deleted_by`, `deleted_at`）
 - [x] `mcp_logs` 表（`id`, `request_id`, `tool_name`, `project_id`, `version_id`, `arguments_json`, `response_json`, `status`, `error_message`, `duration_ms`, `source_ip`, `auth_mode`, `created_at`）
 
@@ -67,9 +67,9 @@
 
 ### 6. 前端 Vue 3 工作台（对应 6 大核心界面）
 - [x] **界面 1：项目管理首页 (`DashboardView`)** — 项目卡片、缩略图预览、新建/编辑/删除二次确认、ZIP 导出选择弹窗、MCP 接入端点状态、最近全局动态、接入配置指南弹窗
-- [x] **界面 2：工作台 · 目录树与交互预览 (`TreeWorkspace`)** — 物理目录树（关联/孤立/断链徽标）、手机壳体/PC 画布切换、`<a href>` 平滑拦截跳转、`data-action="back"`、前进/后退/刷新/面包屑、热区高亮开关、右侧页面跳链与快照检视器
+- [x] **界面 2：工作台 · 目录树与交互预览 (`TreeWorkspace`)** — 物理目录树（关联/孤立/断链徽标）、iPhone 16 Pro 实体壳体（无滚动条）/PC 画布切换、`<a href>` 平滑拦截跳转、`data-action="back"`、前进/后退/刷新/面包屑、热区高亮开关、右侧页面跳链与快照检视器
 - [x] **界面 3：工作台 · 关系拓扑图 (`TopologyWorkspace`)** — 可拖拽缩放无限画布、节点缩略图预览、贝塞尔有向连线、断链标红提示、独立孤立页面分区、点击节点进入交互预览
 - [x] **界面 4：工作台 · 独立平铺 (`GalleryWorkspace`)** — 网格平铺、状态/目录/关键词过滤、大中小尺寸切换、快捷预览/源码/复制/下载
-- [x] **界面 5：源码分屏编辑与历史版本回滚 (`CodeEditorModal`)** — CodeMirror 6 XML 语法高亮、实时 XML 校验与分屏预览、Diff 对比模式、历史时间轴、无损回滚
+- [x] **界面 5：源码分屏编辑与历史版本回滚 (`CodeEditorModal`)** — CodeMirror 6 XML 语法高亮、实时 XML 校验与分屏预览、Diff 对比模式、历史时间轴（支持单击立即预览版本图片）、无损回滚
 - [x] **界面 6：MCP 调用日志审计台 (`McpLogsView`)** — 多维筛选与分页、格式化 JSON 检视、默认折叠超长 `svg_content` 字段并支持展开/复制、一键跳转对应 SVG 版本
 - [x] **附加组件**：软删除回收站抽屉 (`TrashDrawer`)、DOMPurify 严格清洗（禁 `<script>`/`on*`，保留 `<style>`/`<a href>`/`data-action`）、暗亮双主题切换

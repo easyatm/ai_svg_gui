@@ -341,6 +341,7 @@ export function readSvgDetail(projectId: string, platform: PlatformType, rawPath
 
 /**
  * 写入历史版本快照并返回新建的版本记录 ID 与版本号
+ * 数据库中 snapshot_path 仅保存相对于 DATA_DIR/history/{project_id}/ 的相对路径
  */
 function createVersionSnapshot(params: {
   projectId: string;
@@ -360,11 +361,14 @@ function createVersionSnapshot(params: {
   const nextVersion = Number(maxRow?.max_ver ?? 0) + 1;
   const now = Date.now();
   const pathHash = hashFilePath(params.relPath);
+  const fileName = `v${nextVersion}_${now}.svg`;
+  const relativeSnapshotPath = path.posix.join(params.platform, pathHash, fileName);
+
   const snapshotDir = path.join(config.historyDir, params.projectId, params.platform, pathHash);
   fs.mkdirSync(snapshotDir, { recursive: true });
 
-  const snapshotFile = path.join(snapshotDir, `v${nextVersion}_${now}.svg`);
-  fs.writeFileSync(snapshotFile, params.svgContent, 'utf8');
+  const snapshotAbsFile = path.join(snapshotDir, fileName);
+  fs.writeFileSync(snapshotAbsFile, params.svgContent, 'utf8');
 
   const info = db
     .prepare(`
@@ -377,7 +381,7 @@ function createVersionSnapshot(params: {
       params.platform,
       params.relPath,
       nextVersion,
-      snapshotFile,
+      relativeSnapshotPath,
       params.author,
       params.commitMessage || '',
       now
@@ -388,7 +392,7 @@ function createVersionSnapshot(params: {
   return {
     versionId: Number(info.lastInsertRowid),
     version: nextVersion,
-    snapshotPath: snapshotFile
+    snapshotPath: relativeSnapshotPath
   };
 }
 
@@ -722,6 +726,32 @@ export function getSvgHistory(projectId: string, platform: PlatformType, rawPath
 }
 
 /**
+ * 将数据库中存储的 snapshot_path 解析为实际物理文件路径（基于 DATA_DIR/history/{project_id}/）
+ */
+function resolveSnapshotAbsPath(projectId: string, storedPath: string): string {
+  const projectHistoryRoot = path.resolve(config.historyDir, projectId);
+  const normalized = (storedPath || '').replace(/\\/g, '/').trim();
+
+  // 兼容旧版绝对路径：若包含 /history/{projectId}/ 则截取其后相对片段
+  const marker = `/history/${projectId}/`;
+  const markerIdx = normalized.indexOf(marker);
+  let relPart = normalized;
+  if (markerIdx !== -1) {
+    relPart = normalized.slice(markerIdx + marker.length);
+  } else if (path.isAbsolute(storedPath) && fs.existsSync(storedPath)) {
+    return storedPath;
+  }
+
+  const cleanRel = relPart.replace(/^\/+/, '');
+  const absPath = path.resolve(projectHistoryRoot, ...cleanRel.split('/'));
+  const rootWithSep = projectHistoryRoot.endsWith(path.sep) ? projectHistoryRoot : projectHistoryRoot + path.sep;
+  if (!absPath.startsWith(rootWithSep)) {
+    throw new Error(`非法的历史快照路径: ${storedPath}`);
+  }
+  return absPath;
+}
+
+/**
  * 获取指定历史版本的完整 SVG 源码
  */
 export function getHistoryVersionDetail(projectId: string, versionId: number) {
@@ -734,10 +764,11 @@ export function getHistoryVersionDetail(projectId: string, versionId: number) {
   if (!row) {
     throw new Error(`历史版本 #${versionId} 不存在`);
   }
-  if (!fs.existsSync(row.snapshot_path)) {
-    throw new Error(`历史快照文件缺失: ${row.snapshot_path}`);
+  const absSnapshotPath = resolveSnapshotAbsPath(safeId, row.snapshot_path);
+  if (!fs.existsSync(absSnapshotPath)) {
+    throw new Error(`历史快照文件缺失: ${absSnapshotPath}`);
   }
-  const svgContent = fs.readFileSync(row.snapshot_path, 'utf8');
+  const svgContent = fs.readFileSync(absSnapshotPath, 'utf8');
   return {
     ...row,
     svgContent

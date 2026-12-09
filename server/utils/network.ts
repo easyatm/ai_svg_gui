@@ -5,10 +5,11 @@ import net from 'node:net';
  */
 export function extractClientIp(remoteAddress: string | undefined): string {
   if (!remoteAddress) return '';
-  if (remoteAddress.startsWith('::ffff:')) {
-    return remoteAddress.slice(7);
+  const trimmed = remoteAddress.trim();
+  if (trimmed.startsWith('::ffff:')) {
+    return trimmed.slice(7);
   }
-  return remoteAddress;
+  return trimmed;
 }
 
 /**
@@ -54,4 +55,24 @@ export function isLocalOrPrivateIp(rawIp: string | undefined): boolean {
     }
   }
   return false;
+}
+
+/**
+ * 解析真实客户端 IP：若直连来源为内网/本地 IP（例如经过 Nginx/1Panel 反向代理），
+ * 则优先读取请求头中的 X-Real-IP。
+ */
+export function resolveClientIp(
+  remoteAddress: string | undefined,
+  headers?: Record<string, string | string[] | undefined>
+): string {
+  const directIp = extractClientIp(remoteAddress);
+  if (headers && (!directIp || isLocalOrPrivateIp(directIp))) {
+    const rawRealIp = headers['x-real-ip'];
+    const realIpStr = Array.isArray(rawRealIp) ? rawRealIp[0] : rawRealIp;
+    if (typeof realIpStr === 'string' && realIpStr.trim()) {
+      const normalized = extractClientIp(realIpStr.split(',')[0]);
+      if (normalized) return normalized;
+    }
+  }
+  return directIp;
 }
