@@ -26,7 +26,7 @@
 - `server/utils/linkParser.ts`：解析 SVG 内 `<a href>` / `xlink:href` / `data-action="back"` 与尺寸，计算跳转归一化路径与断链状态。
 - `server/utils/network.ts`：来源 IP 解析（连接来源为内网/本地 IP 时读取 `X-Real-IP` 处理反向代理）及本地/私网 IPv4/IPv6 判定。
 - `server/services/wsHub.ts`：WebSocket 连接管理与事件广播（`PROJECT_UPDATED`、`SVG_UPDATED`、`MCP_LOG_NEW`）。
-- `server/services/projectService.ts`：项目 CRUD、统计摘要及 `archiver` ZIP 打包导出（支持 `pure` 纯净模式与 `preview` 离线 `index.html` 预览模式）。
+- `server/services/projectService.ts`：项目 CRUD、统计摘要及导出功能（支持 `html` 单文件离线交互预览、`preview` 含离线 `index.html` 的 ZIP、`pure` 纯净 SVG ZIP）。
 - `server/services/svgService.ts`：SVG 读写、`patch_svg` 局部替换、目录树与拓扑构建、历史版本快照与无损回滚、软删除与回收站恢复。
 - `server/services/mcpLogService.ts`：MCP 调用日志持久化、多维度分页检索与清空。
 - `server/mcp/registerTools.ts`：注册 10 个 MCP Tools（`list_projects`、`create_project`、`update_project_info`、`get_project_structure`、`write_svg`、`patch_svg`、`read_svg`、`rename_or_move_svg`、`delete_svg`、`get_design_guidelines`）及审计日志包装器。

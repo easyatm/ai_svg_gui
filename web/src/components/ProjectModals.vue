@@ -32,7 +32,7 @@ const form = reactive({
 });
 const submitting = ref(false);
 const deleteConfirmText = ref('');
-const exportMode = ref<'pure' | 'preview'>('preview');
+const exportMode = ref<'html' | 'pure' | 'preview'>('html');
 
 const tokenInput = ref('');
 const savingToken = ref(false);
@@ -115,13 +115,20 @@ function triggerZipDownload() {
   const url = `/api/projects/${encodeURIComponent(props.exportProject.id)}/export?mode=${exportMode.value}${tokenParam}`;
   const a = document.createElement('a');
   a.href = url;
-  a.download = `${props.exportProject.id}_${exportMode.value}.zip`;
+  a.download =
+    exportMode.value === 'html'
+      ? `${props.exportProject.id}.html`
+      : `${props.exportProject.id}_${exportMode.value}.zip`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
-  appStore.showToast(
-    `正在打包导出 ${props.exportProject.name} (${exportMode.value === 'preview' ? '含离线预览器' : '纯净 SVG'})`
-  );
+  const label =
+    exportMode.value === 'html'
+      ? '单文件 HTML 离线预览'
+      : exportMode.value === 'preview'
+        ? 'ZIP 含离线预览器'
+        : 'ZIP 纯净 SVG';
+  appStore.showToast(`正在导出 ${props.exportProject.name} (${label})`);
   emit('closeExport');
 }
 
@@ -329,13 +336,33 @@ const mcpStdioConfigSnippet = computed(() => {
   >
     <div class="app-surface border app-border rounded-xl shadow-2xl w-full max-w-md overflow-hidden">
       <div class="h-12 px-5 border-b app-border flex items-center justify-between">
-        <h3 class="text-sm font-bold app-text">打包导出 ZIP — {{ exportProject.name }}</h3>
+        <h3 class="text-sm font-bold app-text">打包导出项目 — {{ exportProject.name }}</h3>
         <button class="app-text-sec hover:app-text cursor-pointer" @click="emit('closeExport')">
           <X class="w-4 h-4" />
         </button>
       </div>
 
       <div class="p-5 space-y-3 text-xs">
+        <label
+          class="flex items-start gap-3 p-3.5 rounded-xl border cursor-pointer transition"
+          :class="
+            exportMode === 'html'
+              ? 'bg-[#EEF5FF] border-[#007AFF] dark:bg-blue-950/40'
+              : 'app-subtle app-border'
+          "
+        >
+          <input v-model="exportMode" type="radio" value="html" class="mt-0.5 accent-[#007AFF]" />
+          <div>
+            <div class="font-semibold app-text flex items-center gap-1.5">
+              <Globe class="w-3.5 h-3.5 text-[#007AFF]" />
+              单文件 HTML 离线预览器 (.html · 推荐)
+            </div>
+            <p class="app-text-sec mt-1 leading-relaxed">
+              直接打包为单个独立的 <code class="font-mono">.html</code> 文件，内嵌全部 PC/移动端 SVG（含 iPhone 16 Pro 壳体与跳链），无需解压即可发给他人双击离线打开预览。
+            </p>
+          </div>
+        </label>
+
         <label
           class="flex items-start gap-3 p-3.5 rounded-xl border cursor-pointer transition"
           :class="
@@ -347,11 +374,11 @@ const mcpStdioConfigSnippet = computed(() => {
           <input v-model="exportMode" type="radio" value="preview" class="mt-0.5 accent-[#007AFF]" />
           <div>
             <div class="font-semibold app-text flex items-center gap-1.5">
-              <Globe class="w-3.5 h-3.5 text-[#007AFF]" />
-              含单文件离线预览器 (推荐)
+              <Globe class="w-3.5 h-3.5 text-[#07C160]" />
+              ZIP 压缩包（SVG 源文件 + 离线 index.html）
             </div>
             <p class="app-text-sec mt-1 leading-relaxed">
-              包含纯净 <code class="font-mono">pc/</code> 与 <code class="font-mono">mobile/</code> 目录，并在根目录附带独立离线 <code class="font-mono">index.html</code> 交互预览器，双击即可离线跳转浏览。
+              包含纯净 <code class="font-mono">pc/</code> 与 <code class="font-mono">mobile/</code> 物理 SVG 文件，并在根目录附带独立离线 <code class="font-mono">index.html</code> 预览器。
             </p>
           </div>
         </label>
@@ -367,8 +394,8 @@ const mcpStdioConfigSnippet = computed(() => {
           <input v-model="exportMode" type="radio" value="pure" class="mt-0.5 accent-[#007AFF]" />
           <div>
             <div class="font-semibold app-text flex items-center gap-1.5">
-              <PackageCheck class="w-3.5 h-3.5 text-[#07C160]" />
-              仅纯净 SVG 文件
+              <PackageCheck class="w-3.5 h-3.5 text-[#646A73]" />
+              ZIP 压缩包（仅纯净 SVG 文件）
             </div>
             <p class="app-text-sec mt-1 leading-relaxed">
               仅打包 <code class="font-mono">pc/</code> 和 <code class="font-mono">mobile/</code> 物理 SVG 文件，自动排除所有历史快照与回收站数据。
@@ -388,7 +415,7 @@ const mcpStdioConfigSnippet = computed(() => {
             @click="triggerZipDownload"
           >
             <Download class="w-3.5 h-3.5" />
-            开始下载 ZIP
+            {{ exportMode === 'html' ? '下载单文件 HTML' : '开始下载 ZIP' }}
           </button>
         </div>
       </div>

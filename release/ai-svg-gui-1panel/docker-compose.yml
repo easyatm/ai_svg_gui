@@ -1,0 +1,11 @@
+services:
+  ai-svg-gui:
+    build: .
+    container_name: ai-svg-gui
+    restart: unless-stopped
+    ports:
+      - "31209:31209"
+    env_file:
+      - .env
+    volumes:
+      - ./data:/app/data

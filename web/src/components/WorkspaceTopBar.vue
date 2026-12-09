@@ -150,7 +150,7 @@ function onSelectProject(event: Event) {
         @click="emit('openExport')"
       >
         <Download class="w-3.5 h-3.5" />
-        <span class="hidden sm:inline">打包导出 ZIP</span>
+        <span class="hidden sm:inline">打包导出</span>
       </button>
 
       <button

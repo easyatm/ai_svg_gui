@@ -55,7 +55,7 @@
 
 ### 5. REST API 与 WebSocket (`31209`)
 - [x] `GET /api/projects`, `POST /api/projects`, `GET /api/projects/:id`, `PUT /api/projects/:id`, `DELETE /api/projects/:id`
-- [x] `GET /api/projects/:id/export?mode=pure|preview`（`archiver` ZIP 打包，`preview` 附带离线 `index.html`）
+- [x] `GET /api/projects/:id/export?mode=pure|preview|html`（支持直接导出单文件离线 `.html` 预览器，或使用 `archiver` 打包 `pure`/`preview` ZIP）
 - [x] `GET /api/projects/:id/structure?platform=pc|mobile`
 - [x] `GET /api/projects/:id/svg?platform=pc&path=...`
 - [x] `PUT /api/projects/:id/svg`

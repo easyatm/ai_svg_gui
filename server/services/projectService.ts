@@ -284,7 +284,7 @@ export function deleteProject(projectId: string): { deleted: true; projectId: st
 }
 
 /**
- * 生成供离线 ZIP 预览包使用的单文件 index.html 交互预览器
+ * 生成供离线预览的单文件 HTML 交互预览器（含 iPhone 16 Pro 壳体与 SVG 原生跳链）
  */
 function buildOfflinePreviewHtml(
   project: ProjectSummary,
@@ -308,24 +308,48 @@ function buildOfflinePreviewHtml(
   <style>
     * { box-sizing: border-box; }
     body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; background: #EBEEF2; color: #1F2329; height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
-    header { height: 52px; background: #fff; border-bottom: 1px solid #E5E7EB; padding: 0 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; shrink: 0; }
+    header { height: 52px; background: #fff; border-bottom: 1px solid #E5E7EB; padding: 0 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-shrink: 0; }
     .row { display: flex; align-items: center; gap: 8px; }
     .seg { background: #F2F3F5; border-radius: 8px; padding: 3px; display: flex; gap: 2px; }
     .seg button { border: 0; background: transparent; padding: 5px 12px; border-radius: 6px; font-size: 12px; cursor: pointer; color: #646A73; font-weight: 500; }
     .seg button.active { background: #fff; color: #007AFF; font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,0.06); }
     .btn { height: 30px; padding: 0 10px; border-radius: 6px; border: 1px solid #E5E7EB; background: #fff; color: #1F2329; font-size: 12px; cursor: pointer; }
+    .btn:hover:not(:disabled) { background: #F7F8FA; }
+    .btn.primary { background: #007AFF; border-color: #007AFF; color: #fff; }
+    .btn.primary:hover { background: #0066D6; }
+    .btn.active { background: #EEF5FF; border-color: #B3D7FF; color: #007AFF; font-weight: 600; }
     .btn:disabled { opacity: 0.4; cursor: not-allowed; }
     .main { flex: 1; display: flex; min-height: 0; }
-    aside { width: 260px; background: #fff; border-right: 1px solid #E5E7EB; overflow-y: auto; padding: 12px; }
+    aside { width: 260px; background: #fff; border-right: 1px solid #E5E7EB; overflow-y: auto; padding: 12px; flex-shrink: 0; }
     .file-item { display: block; width: 100%; text-align: left; padding: 7px 10px; border-radius: 6px; border: 0; background: transparent; font-size: 12px; font-family: ui-monospace, monospace; color: #1F2329; cursor: pointer; margin-bottom: 2px; word-break: break-all; }
     .file-item:hover { background: #F7F8FA; }
     .file-item.active { background: #EEF5FF; color: #007AFF; font-weight: 600; }
     .stage-wrap { flex: 1; overflow: auto; display: flex; align-items: flex-start; justify-content: center; padding: 24px; background-color: #E5E8ED; background-image: radial-gradient(#CBD2DC 1px, transparent 1px); background-size: 20px 20px; }
-    .stage { background: #fff; border-radius: 10px; box-shadow: 0 8px 30px rgba(0,0,0,0.08); border: 1px solid #D8DCE3; overflow: hidden; }
-    .stage svg { display: block; max-width: 100%; height: auto; }
-    .hotspots a, .hotspots [data-action] { outline: 2px dashed #007AFF; outline-offset: 2px; }
+    .stage-scale { transform-origin: top center; transition: transform 0.15s ease; }
+    .stage-pc { background: #fff; border-radius: 10px; box-shadow: 0 8px 30px rgba(0,0,0,0.08); border: 1px solid #D8DCE3; overflow: hidden; }
+    .stage-pc svg { display: block; max-width: 100%; height: auto; }
+    /* iPhone 16 Pro Shell */
+    .iphone-wrap { position: relative; display: inline-block; padding: 0 4px; }
+    .iphone-btn-l1, .iphone-btn-l2, .iphone-btn-l3, .iphone-btn-r { position: absolute; background: linear-gradient(180deg, #D4D0C8, #8E8A82, #B8B4AC); }
+    .iphone-btn-l1 { left: 1px; top: 128px; width: 3px; height: 26px; border-radius: 2px 0 0 2px; }
+    .iphone-btn-l2 { left: 1px; top: 174px; width: 3px; height: 48px; border-radius: 2px 0 0 2px; }
+    .iphone-btn-l3 { left: 1px; top: 234px; width: 3px; height: 48px; border-radius: 2px 0 0 2px; }
+    .iphone-btn-r { right: 1px; top: 198px; width: 3px; height: 72px; border-radius: 0 2px 2px 0; }
+    .iphone-frame { border-radius: 54px; padding: 3px; background: linear-gradient(145deg, #D8D4CC 0%, #9E9A92 22%, #7D7971 50%, #B8B4AC 78%, #EAE7E1 100%); box-shadow: 0 24px 56px rgba(15,23,42,0.28), 0 4px 14px rgba(0,0,0,0.14); }
+    .iphone-bezel { border-radius: 51px; background: #0B0C0E; padding: 8px; }
+    .iphone-screen { position: relative; width: 390px; min-height: 844px; max-height: 844px; border-radius: 43px; background: #fff; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; -ms-overflow-style: none; }
+    .iphone-screen::-webkit-scrollbar { display: none; }
+    .iphone-island-wrap { position: sticky; top: 10px; z-index: 20; display: flex; justify-content: center; pointer-events: none; height: 0; overflow: visible; }
+    .iphone-island { width: 104px; height: 28px; border-radius: 999px; background: #090A0C; display: flex; align-items: center; justify-content: flex-end; padding-right: 10px; }
+    .iphone-cam { width: 12px; height: 12px; border-radius: 999px; background: radial-gradient(circle at 38% 38%, #1E2B4A 0%, #0D1322 55%, #05070B 100%); }
+    .iphone-slot { width: 100%; min-height: 844px; }
+    .iphone-slot svg { width: 100% !important; height: auto !important; display: block; }
+    .iphone-home-wrap { position: sticky; bottom: 7px; z-index: 20; display: flex; justify-content: center; pointer-events: none; height: 0; overflow: visible; }
+    .iphone-home { width: 132px; height: 4.5px; transform: translateY(-5px); border-radius: 999px; background: rgba(0,0,0,0.25); }
+    .hotspots a, .hotspots [data-action="back"] { outline: 2px dashed #007AFF; outline-offset: 2px; }
+    svg a, svg [data-action="back"] { cursor: pointer; }
     .empty { color: #8F959E; font-size: 13px; padding: 40px; text-align: center; }
-    .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: rgba(31,35,41,0.92); color: #fff; padding: 8px 16px; border-radius: 999px; font-size: 12px; display: none; }
+    .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: rgba(31,35,41,0.92); color: #fff; padding: 8px 16px; border-radius: 999px; font-size: 12px; display: none; z-index: 50; }
   </style>
 </head>
 <body>
@@ -341,12 +365,18 @@ function buildOfflinePreviewHtml(
     <div class="row">
       <button class="btn" id="btn-back" onclick="goBack()" disabled>← 返回</button>
       <button class="btn" id="btn-hotspot" onclick="toggleHotspot()">高亮热区</button>
+      <button class="btn" onclick="changeZoom(-0.15)">−</button>
+      <button class="btn" id="btn-zoom" onclick="resetZoom()" style="font-family:monospace">100%</button>
+      <button class="btn" onclick="changeZoom(0.15)">+</button>
+      <button class="btn primary" onclick="downloadCurrentSvg()">↓ 下载 .svg</button>
     </div>
   </header>
   <div class="main">
     <aside id="sidebar"></aside>
     <div class="stage-wrap">
-      <div class="stage" id="stage"></div>
+      <div class="stage-scale" id="stage-scale">
+        <div id="stage"></div>
+      </div>
     </div>
   </div>
   <div class="toast" id="toast"></div>
@@ -356,6 +386,7 @@ function buildOfflinePreviewHtml(
     let currentPath = null;
     let historyStack = [];
     let showHotspots = false;
+    let zoom = 1;
 
     function toast(msg) {
       const el = document.getElementById('toast');
@@ -363,6 +394,21 @@ function buildOfflinePreviewHtml(
       el.style.display = 'block';
       clearTimeout(window.__tt);
       window.__tt = setTimeout(() => { el.style.display = 'none'; }, 2200);
+    }
+
+    function changeZoom(delta) {
+      zoom = Math.min(2, Math.max(0.35, Number((zoom + delta).toFixed(2))));
+      applyZoom();
+    }
+
+    function resetZoom() {
+      zoom = 1;
+      applyZoom();
+    }
+
+    function applyZoom() {
+      document.getElementById('stage-scale').style.transform = 'scale(' + zoom + ')';
+      document.getElementById('btn-zoom').textContent = Math.round(zoom * 100) + '%';
     }
 
     function normalizeHref(baseFile, href) {
@@ -410,7 +456,22 @@ function buildOfflinePreviewHtml(
 
     function toggleHotspot() {
       showHotspots = !showHotspots;
+      document.getElementById('btn-hotspot').classList.toggle('active', showHotspots);
       document.getElementById('stage').classList.toggle('hotspots', showHotspots);
+    }
+
+    function downloadCurrentSvg() {
+      const item = DATA[platform].find(x => x.path === currentPath);
+      if (!item) return;
+      const blob = new Blob([item.content], { type: 'image/svg+xml;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = item.path.split('/').pop() || 'screen.svg';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
     }
 
     function render() {
@@ -423,13 +484,25 @@ function buildOfflinePreviewHtml(
       ).join('') : '<div class="empty">当前端暂无 SVG</div>';
 
       const stage = document.getElementById('stage');
+      stage.className = showHotspots ? 'hotspots' : '';
       const item = list.find(x => x.path === currentPath);
-      if (!item) { stage.innerHTML = '<div class="empty">暂无可预览的 SVG 页面</div>'; return; }
+      if (!item) { stage.innerHTML = '<div class="stage-pc"><div class="empty">暂无可预览的 SVG 页面</div></div>'; return; }
+
       const parser = new DOMParser();
       const doc = parser.parseFromString(item.content, 'image/svg+xml');
       doc.querySelectorAll('script').forEach(s => s.remove());
+      const svgNode = document.importNode(doc.documentElement, true);
+
       stage.innerHTML = '';
-      stage.appendChild(document.importNode(doc.documentElement, true));
+      if (platform === 'mobile') {
+        stage.innerHTML = '<div class="iphone-wrap"><div class="iphone-btn-l1"></div><div class="iphone-btn-l2"></div><div class="iphone-btn-l3"></div><div class="iphone-btn-r"></div><div class="iphone-frame"><div class="iphone-bezel"><div class="iphone-screen"><div class="iphone-island-wrap"><div class="iphone-island"><div class="iphone-cam"></div></div></div><div class="iphone-slot" id="svg-mount"></div><div class="iphone-home-wrap"><div class="iphone-home"></div></div></div></div></div></div>';
+        document.getElementById('svg-mount').appendChild(svgNode);
+      } else {
+        const box = document.createElement('div');
+        box.className = 'stage-pc';
+        box.appendChild(svgNode);
+        stage.appendChild(box);
+      }
 
       stage.querySelectorAll('a').forEach(a => {
         a.addEventListener('click', (e) => {
@@ -458,6 +531,28 @@ function escapeHtml(str: string): string {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+/**
+ * 导出项目为独立单文件离线 HTML 交互预览器
+ */
+export function exportProjectSingleHtml(projectId: string): { html: string; filename: string } {
+  const project = getProjectById(projectId);
+  const pcRoot = getPlatformRoot(project.id, 'pc');
+  const mobileRoot = getPlatformRoot(project.id, 'mobile');
+
+  const pcFiles = collectSvgFiles(pcRoot).map((p) => ({
+    path: p,
+    content: fs.readFileSync(path.join(pcRoot, ...p.split('/')), 'utf8')
+  }));
+  const mobileFiles = collectSvgFiles(mobileRoot).map((p) => ({
+    path: p,
+    content: fs.readFileSync(path.join(mobileRoot, ...p.split('/')), 'utf8')
+  }));
+
+  const html = buildOfflinePreviewHtml(project, pcFiles, mobileFiles);
+  const safeSlug = project.id.replace(/[^a-zA-Z0-9_-]/g, '_');
+  return { html, filename: `${safeSlug}.html` };
 }
 
 /**

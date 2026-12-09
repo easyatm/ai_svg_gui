@@ -3,6 +3,7 @@ import {
   createProject,
   createProjectZipArchive,
   deleteProject,
+  exportProjectSingleHtml,
   getProjectById,
   listProjects,
   updateProjectInfo
@@ -78,7 +79,15 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
     Querystring: { mode?: string };
   }>('/api/projects/:id/export', async (req, reply) => {
     try {
-      const mode = req.query.mode === 'preview' ? 'preview' : 'pure';
+      const rawMode = req.query.mode;
+      if (rawMode === 'html') {
+        const { html, filename } = exportProjectSingleHtml(req.params.id);
+        reply.header('Content-Type', 'text/html; charset=utf-8');
+        reply.header('Content-Disposition', `attachment; filename="${encodeURIComponent(filename)}"`);
+        return reply.send(html);
+      }
+
+      const mode = rawMode === 'preview' ? 'preview' : 'pure';
       const { archive, filename } = createProjectZipArchive(req.params.id, mode);
 
       reply.header('Content-Type', 'application/zip');

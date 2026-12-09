@@ -215,7 +215,7 @@ async function copyEndpoint(text: string) {
                   @click="exportProject = proj"
                 >
                   <Package class="w-3.5 h-3.5" />
-                  ZIP
+                  导出
                 </button>
               </div>
 
