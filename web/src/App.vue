@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, watch } from 'vue';
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { setTokenGetter, setUnauthorizedHandler } from './api/client';
 import { useAppStore } from './stores/appStore';
 import { useProjectStore } from './stores/projectStore';
 import { useMcpLogStore } from './stores/mcpLogStore';
+import { buildRouteUrl, parseLocationRoute } from './utils/router';
 import DashboardView from './views/DashboardView.vue';
 import WorkspaceView from './views/WorkspaceView.vue';
 import McpLogsView from './components/McpLogsView.vue';
@@ -18,6 +19,8 @@ const logStore = useMcpLogStore();
 let ws: WebSocket | null = null;
 let reconnectTimer: number | null = null;
 let destroyed = false;
+const applyingRoute = ref(false);
+const routeReady = ref(false);
 
 setTokenGetter(() => appStore.accessToken);
 setUnauthorizedHandler(() => {
@@ -80,14 +83,112 @@ function connectWebSocket() {
   };
 }
 
+async function applyRouteFromLocation() {
+  const parsed = parseLocationRoute();
+  applyingRoute.value = true;
+  try {
+    if (parsed.pageMode === 'mcp-logs') {
+      projectStore.editorOpen = false;
+      appStore.pageMode = 'mcp-logs';
+      if (parsed.logId) {
+        logStore.selectedLogId = parsed.logId;
+      }
+      return;
+    }
+
+    if (parsed.pageMode === 'workspace' && parsed.projectId) {
+      const exists = projectStore.projects.some((p) => p.id === parsed.projectId);
+      if (!exists) {
+        appStore.pageMode = 'dashboard';
+        projectStore.currentProjectId = null;
+        projectStore.editorOpen = false;
+        window.history.replaceState(null, '', '/');
+        return;
+      }
+
+      appStore.pageMode = 'workspace';
+      projectStore.workspaceViewMode = parsed.viewMode;
+
+      const needReloadProject =
+        projectStore.currentProjectId !== parsed.projectId ||
+        projectStore.currentPlatform !== parsed.platform;
+
+      if (needReloadProject) {
+        await projectStore.openProject(parsed.projectId, parsed.platform, parsed.filePath);
+      } else if (parsed.filePath && parsed.filePath !== projectStore.activeSvgPath) {
+        projectStore.selectSvg(parsed.filePath, false);
+      }
+
+      if (parsed.editorOpen && projectStore.activeNode) {
+        projectStore.openEditor();
+      } else {
+        projectStore.editorOpen = false;
+      }
+      return;
+    }
+
+    projectStore.editorOpen = false;
+    appStore.pageMode = 'dashboard';
+  } finally {
+    applyingRoute.value = false;
+  }
+}
+
+function syncUrlToLocation(replace = false) {
+  if (!routeReady.value || applyingRoute.value) return;
+  if (appStore.authRequired && !appStore.authenticated) return;
+
+  const targetUrl = buildRouteUrl({
+    pageMode: appStore.pageMode,
+    projectId: projectStore.currentProjectId,
+    platform: projectStore.currentPlatform,
+    viewMode: projectStore.workspaceViewMode,
+    filePath: projectStore.activeSvgPath,
+    editorOpen: projectStore.editorOpen,
+    logId: logStore.selectedLogId
+  });
+
+  const currentUrl = window.location.pathname + window.location.search;
+  if (targetUrl !== currentUrl) {
+    if (replace) {
+      window.history.replaceState(null, '', targetUrl);
+    } else {
+      window.history.pushState(null, '', targetUrl);
+    }
+  }
+}
+
 async function bootstrapWorkspaceData() {
   await Promise.all([
     appStore.fetchSystemInfo(),
     projectStore.fetchProjects(),
     logStore.fetchRecentLogs()
   ]);
+  await applyRouteFromLocation();
+  routeReady.value = true;
+  syncUrlToLocation(true);
   connectWebSocket();
 }
+
+function onPopState() {
+  if (appStore.authRequired && !appStore.authenticated) return;
+  applyRouteFromLocation();
+}
+
+watch(
+  () => [
+    appStore.pageMode,
+    projectStore.currentProjectId,
+    projectStore.currentPlatform,
+    projectStore.workspaceViewMode,
+    projectStore.activeSvgPath,
+    projectStore.editorOpen,
+    logStore.selectedLogId
+  ],
+  () => {
+    syncUrlToLocation(false);
+  }
+);
 
 watch(
   () => appStore.accessToken,
@@ -100,6 +201,7 @@ watch(
 
 onMounted(async () => {
   appStore.initTheme();
+  window.addEventListener('popstate', onPopState);
   await appStore.checkAuthStatus();
   if (!appStore.authRequired || appStore.authenticated) {
     await bootstrapWorkspaceData();
@@ -108,6 +210,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   destroyed = true;
+  window.removeEventListener('popstate', onPopState);
   if (reconnectTimer) window.clearTimeout(reconnectTimer);
   if (ws) ws.close();
 });

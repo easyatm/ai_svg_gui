@@ -36,6 +36,7 @@
 - `server/routes/apiMcpLogs.ts`：鉴权状态/验证 (`/api/auth/*`)、系统 Token 设置 (`/api/system/token`)、MCP 调用日志与系统信息 REST API。
 - `web/`：Vue 3 + Vite + TypeScript + Tailwind CSS + Pinia 前端工作台。
   - `web/vite.config.ts`：开发环境 `/api`、`/mcp`、`/ws` 代理到 `localhost:31209`。
+  - `web/src/utils/router.ts`：基于浏览器 History API 的路由解析与同步（`/`、`/mcp-logs`、`/projects/:id/:platform/:viewMode`），支持刷新恢复原页面与浏览器前进/后退。
   - `web/src/components/TokenAuthGate.vue`：开启 Token 鉴权后的前端登录验证页（支持 `localStorage` 持久化保存）。
   - `web/src/stores/`：`appStore.ts`（主题/Toast/WS 状态）、`projectStore.ts`（项目/目录结构/浏览历史栈/编辑器/回收站）、`mcpLogStore.ts`（日志筛选分页与实时追加）。
   - `web/src/utils/svgSanitizer.ts`：`DOMPurify` SVG 安全清洗与端内相对路径跳链解析。

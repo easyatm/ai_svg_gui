@@ -60,7 +60,11 @@ export const useProjectStore = defineStore('project', () => {
     }
   }
 
-  async function openProject(projectId: string, preferredPlatform?: PlatformType) {
+  async function openProject(
+    projectId: string,
+    preferredPlatform?: PlatformType,
+    initialSvgPath?: string | null
+  ) {
     currentProjectId.value = projectId;
     if (projects.value.length === 0) {
       await fetchProjects();
@@ -73,9 +77,9 @@ export const useProjectStore = defineStore('project', () => {
     } else {
       currentPlatform.value = 'pc';
     }
-    navHistory.value = [];
-    navCursor.value = -1;
-    activeSvgPath.value = null;
+    navHistory.value = initialSvgPath ? [initialSvgPath] : [];
+    navCursor.value = initialSvgPath ? 0 : -1;
+    activeSvgPath.value = initialSvgPath || null;
     await Promise.all([fetchStructure(), fetchTrash()]);
   }
 
