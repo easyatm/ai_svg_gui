@@ -1,0 +1,1725 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI SVG GUI 设计平台 — 6大核心界面纯 SVG 设计稿</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Inter", sans-serif;
+      background-color: #EBEEF2;
+      color: #1F2329;
+      overflow: hidden;
+    }
+
+    /* Viewer canvas subtle checkered/grid backdrop */
+    .stage-bg {
+      background-color: #E5E8ED;
+      background-image: radial-gradient(#CBD2DC 1px, transparent 1px);
+      background-size: 20px 20px;
+    }
+
+    /* SVG link hover feedback inside viewer */
+    .svg-stage svg a.svg-nav-link {
+      cursor: pointer;
+    }
+    .svg-stage svg a.svg-nav-link:hover {
+      opacity: 0.86;
+    }
+
+    /* Highlight hotspots mode */
+    .highlight-hotspots svg a.svg-nav-link > rect:first-of-type,
+    .highlight-hotspots svg a.svg-nav-link > g:first-of-type {
+      filter: drop-shadow(0 0 0 #007AFF);
+    }
+    .highlight-hotspots svg a.svg-nav-link {
+      outline: 2px dashed #007AFF;
+      outline-offset: 2px;
+      animation: hotspotPulse 1.8s ease-in-out infinite;
+    }
+    @keyframes hotspotPulse {
+      0%, 100% { filter: drop-shadow(0 0 2px rgba(0, 122, 255, 0.35)); }
+      50% { filter: drop-shadow(0 0 7px rgba(0, 122, 255, 0.75)); }
+    }
+
+    /* Custom thin scrollbars */
+    ::-webkit-scrollbar { width: 7px; height: 7px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #C8CDD5; border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: #A8B0BC; }
+
+    /* Toast animation */
+    #toast {
+      transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+  </style>
+</head>
+<body class="h-screen w-screen flex flex-col select-none">
+
+  <!-- Top Lightweight Viewer Shell (48px) -->
+  <header class="h-12 bg-white border-b border-[#E5E7EB] px-3 flex items-center justify-between gap-2 shrink-0 z-30 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+    <!-- Left: Back + Tabs -->
+    <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar min-w-0">
+      <button id="btn-back" disabled title="返回上一页 (SVG 跳转历史)"
+        class="h-7 px-2 rounded-md border border-[#E5E7EB] text-xs font-medium text-[#646A73] hover:bg-[#F7F8FA] disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1 shrink-0 transition">
+        <span>←</span><span class="hidden sm:inline">返回</span>
+      </button>
+      <div class="h-4 w-px bg-[#E5E7EB] mx-0.5 shrink-0"></div>
+
+      <nav id="screen-tabs" class="flex items-center gap-1 text-xs font-medium">
+        <!-- Tabs rendered by JS -->
+      </nav>
+    </div>
+
+    <!-- Right: Zoom + Hotspot Toggle + Source + Download -->
+    <div class="flex items-center gap-1.5 shrink-0">
+      <!-- Zoom Controls -->
+      <div id="zoom-controls" class="hidden md:flex items-center bg-[#F2F3F5] rounded-md p-0.5 text-xs">
+        <button id="btn-zoom-out" class="w-6 h-6 rounded hover:bg-white text-[#646A73] font-medium transition" title="缩小">−</button>
+        <button id="btn-zoom-fit" class="px-2 h-6 rounded hover:bg-white text-[#1F2329] font-mono text-[11px] transition" title="适应窗口">适应</button>
+        <button id="btn-zoom-100" class="px-1.5 h-6 rounded hover:bg-white text-[#646A73] font-mono text-[11px] transition" title="100% 原始尺寸">100%</button>
+        <button id="btn-zoom-in" class="w-6 h-6 rounded hover:bg-white text-[#646A73] font-medium transition" title="放大">+</button>
+      </div>
+
+      <!-- Hotspot Highlight Toggle -->
+      <button id="btn-hotspots"
+        class="h-7 px-2.5 rounded-md border border-[#E5E7EB] bg-white hover:bg-[#F7F8FA] text-xs font-medium text-[#646A73] flex items-center gap-1.5 transition"
+        title="高亮当前 SVG 中所有可点击跳转的区域">
+        <span id="hotspot-dot" class="w-2 h-2 rounded-full bg-[#C2C8D0]"></span>
+        <span class="hidden lg:inline">高亮可跳转热区</span>
+      </button>
+
+      <!-- View Source -->
+      <button id="btn-source"
+        class="h-7 px-2.5 rounded-md border border-[#E5E7EB] bg-white hover:bg-[#F7F8FA] text-xs font-medium text-[#1F2329] flex items-center gap-1 transition">
+        <span class="font-mono text-[11px] text-[#007AFF]">&lt;/&gt;</span>
+        <span class="hidden sm:inline">查看源码</span>
+      </button>
+
+      <!-- Download .svg -->
+      <button id="btn-download"
+        class="h-7 px-3 rounded-md bg-[#007AFF] hover:bg-[#0066D6] text-white text-xs font-medium flex items-center gap-1 shadow-sm transition">
+        <span>↓</span>
+        <span>下载 .svg</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Viewport -->
+  <main id="viewport" class="flex-1 overflow-auto stage-bg relative flex items-start justify-center p-4 sm:p-6">
+    <!-- Single Screen Stage -->
+    <div id="single-stage" class="svg-stage bg-white rounded-lg shadow-[0_8px_30px_rgba(0,0,0,0.08)] border border-[#D8DCE3] overflow-hidden origin-top transition-transform duration-150">
+      <!-- Active SVG injected here -->
+    </div>
+
+    <!-- All 6 Overview Grid -->
+    <div id="overview-grid" class="hidden w-full max-w-[1520px] grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5 pb-10">
+      <!-- 6 overview cards injected here -->
+    </div>
+  </main>
+
+  <!-- Subtle Toast Notification -->
+  <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 translate-y-3 opacity-0 pointer-events-none z-50 bg-[#1F2329]/92 text-white text-xs px-3.5 py-2 rounded-full shadow-lg flex items-center gap-2 backdrop-blur-sm">
+    <span class="w-1.5 h-1.5 rounded-full bg-[#07C160]"></span>
+    <span id="toast-text">已跳转</span>
+  </div>
+
+  <!-- Source Code Modal -->
+  <div id="source-modal" class="fixed inset-0 z-50 hidden bg-black/40 backdrop-blur-[2px] flex items-center justify-center p-4">
+    <div class="bg-white rounded-xl border border-[#E5E7EB] shadow-2xl w-full max-w-4xl h-[82vh] flex flex-col overflow-hidden">
+      <div class="h-12 px-4 border-b border-[#E5E7EB] flex items-center justify-between bg-[#F7F8FA]">
+        <div class="flex items-center gap-2">
+          <span class="px-2 py-0.5 rounded bg-[#EEF5FF] text-[#007AFF] text-xs font-mono font-semibold" id="modal-filename">workspace-tree.svg</span>
+          <span class="text-xs text-[#646A73]" id="modal-meta">100% 纯原生独立 SVG · 无 foreignObject</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="btn-copy-source" class="h-7 px-3 rounded-md bg-[#007AFF] hover:bg-[#0066D6] text-white text-xs font-medium transition">一键复制源码</button>
+          <button id="btn-close-modal" class="h-7 w-7 rounded-md hover:bg-[#E5E7EB] text-[#646A73] text-sm flex items-center justify-center transition">✕</button>
+        </div>
+      </div>
+      <div class="flex-1 overflow-auto p-4 bg-[#FAFAFB] select-text">
+        <pre id="source-code-pre" class="text-xs font-mono text-[#1F2329] leading-relaxed whitespace-pre-wrap break-all m-0"></pre>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // Shared SVG Style Block (embedded inside every standalone SVG)
+    // =========================================================================
+    const SVG_COMMON_STYLE = `
+      <style>
+        text { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif; }
+        .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+        .t-dark { fill: #1F2329; }
+        .t-sec { fill: #646A73; }
+        .t-muted { fill: #8F959E; }
+        .t-blue { fill: #007AFF; }
+        .t-green { fill: #07C160; }
+        .t-amber { fill: #D97706; }
+        .t-red { fill: #EF4444; }
+        .t-white { fill: #FFFFFF; }
+        .w-500 { font-weight: 500; }
+        .w-600 { font-weight: 600; }
+        .w-700 { font-weight: 700; }
+        a.svg-nav-link { cursor: pointer; }
+      </style>
+    `;
+
+    // Helper: Consistent Workspace Top Bar (52px) used in Screens 2, 3, 4
+    function buildWorkspaceTopBar(activeMode) {
+      // activeMode: 'tree' | 'topology' | 'gallery'
+      const treeActive = activeMode === 'tree';
+      const topoActive = activeMode === 'topology';
+      const gallActive = activeMode === 'gallery';
+
+      return `
+        <!-- Top Workspace Bar (52px) -->
+        <rect x="0" y="0" width="1440" height="52" fill="#FFFFFF"/>
+        <line x1="0" y1="52" x2="1440" y2="52" stroke="#E5E7EB" stroke-width="1"/>
+
+        <!-- Left: Back to Projects + Project Name -->
+        <a href="#projects.svg" data-nav="projects.svg" class="svg-nav-link">
+          <rect x="16" y="12" width="68" height="28" rx="6" fill="#F7F8FA" stroke="#E5E7EB" stroke-width="1"/>
+          <text x="50" y="30" text-anchor="middle" font-size="12" class="t-sec w-500">← 项目</text>
+        </a>
+        <line x1="96" y1="16" x2="96" y2="36" stroke="#E5E7EB" stroke-width="1"/>
+        <rect x="108" y="16" width="20" height="20" rx="5" fill="#007AFF"/>
+        <path d="M114 26 L118 22 L122 26 L118 30 Z" fill="#FFFFFF"/>
+        <text x="136" y="31" font-size="14" class="t-dark w-600">智联家居控制端</text>
+        <text x="242" y="30" font-size="11" class="t-muted mono">smart-home</text>
+
+        <!-- Platform Segmented Control (PC / Mobile) -->
+        <rect x="348" y="10" width="184" height="32" rx="8" fill="#F2F3F5"/>
+        <text x="394" y="30" text-anchor="middle" font-size="12" class="t-sec w-500">PC 版 (8)</text>
+        <rect x="440" y="13" width="89" height="26" rx="6" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="0.8"/>
+        <text x="484.5" y="30" text-anchor="middle" font-size="12" class="t-blue w-600">移动版 (14)</text>
+
+        <!-- View Mode Segmented Control -->
+        <rect x="564" y="10" width="312" height="32" rx="8" fill="#F2F3F5"/>
+        <a href="#workspace-tree.svg" data-nav="workspace-tree.svg" class="svg-nav-link">
+          <rect x="567" y="13" width="102" height="26" rx="6" fill="${treeActive ? '#FFFFFF' : 'transparent'}" stroke="${treeActive ? '#E5E7EB' : 'none'}" stroke-width="0.8"/>
+          <text x="618" y="30" text-anchor="middle" font-size="12" class="${treeActive ? 't-blue w-600' : 't-sec w-500'}">目录树交互</text>
+        </a>
+        <a href="#workspace-topology.svg" data-nav="workspace-topology.svg" class="svg-nav-link">
+          <rect x="671" y="13" width="102" height="26" rx="6" fill="${topoActive ? '#FFFFFF' : 'transparent'}" stroke="${topoActive ? '#E5E7EB' : 'none'}" stroke-width="0.8"/>
+          <text x="722" y="30" text-anchor="middle" font-size="12" class="${topoActive ? 't-blue w-600' : 't-sec w-500'}">关系拓扑图</text>
+        </a>
+        <a href="#workspace-gallery.svg" data-nav="workspace-gallery.svg" class="svg-nav-link">
+          <rect x="775" y="13" width="98" height="26" rx="6" fill="${gallActive ? '#FFFFFF' : 'transparent'}" stroke="${gallActive ? '#E5E7EB' : 'none'}" stroke-width="0.8"/>
+          <text x="824" y="30" text-anchor="middle" font-size="12" class="${gallActive ? 't-blue w-600' : 't-sec w-500'}">独立平铺</text>
+        </a>
+
+        <!-- Right Actions -->
+        <a href="#mcp-logs.svg" data-nav="mcp-logs.svg" class="svg-nav-link">
+          <rect x="1088" y="11" width="92" height="30" rx="6" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+          <circle cx="1102" cy="26" r="3.5" fill="#07C160"/>
+          <text x="1141" y="30" text-anchor="middle" font-size="12" class="t-dark w-500">MCP 日志</text>
+        </a>
+        <a href="#editor-history.svg" data-nav="editor-history.svg" class="svg-nav-link">
+          <rect x="1190" y="11" width="102" height="30" rx="6" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+          <text x="1241" y="30" text-anchor="middle" font-size="12" class="t-dark w-500">&lt;/&gt; 源码编辑</text>
+        </a>
+        <rect x="1302" y="11" width="118" height="30" rx="6" fill="#007AFF"/>
+        <text x="1361" y="30" text-anchor="middle" font-size="12" class="t-white w-500">↓ 打包导出 ZIP</text>
+      `;
+    }
+
+    // Helper: Reusable crisp miniature Mobile Home UI (used in Screen 2 & Screen 5)
+    function buildHomePhoneMockup(x, y, scale, showHotspots, highlightTempCard) {
+      return `
+        <g transform="translate(${x}, ${y}) scale(${scale})">
+          <!-- Phone Bezel -->
+          <rect x="0" y="0" width="330" height="680" rx="34" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="2"/>
+          <rect x="10" y="10" width="310" height="660" rx="26" fill="#F7F8FA" stroke="#E5E7EB" stroke-width="1"/>
+          <!-- Notch / Dynamic Island -->
+          <rect x="120" y="18" width="90" height="18" rx="9" fill="#1F2329"/>
+          <!-- Status Bar -->
+          <text x="30" y="32" font-size="11" class="t-dark w-600">9:41</text>
+          <rect x="272" y="23" width="18" height="9" rx="2" fill="none" stroke="#1F2329" stroke-width="1.2"/>
+          <rect x="274" y="25" width="12" height="5" rx="1" fill="#1F2329"/>
+
+          <!-- App Header -->
+          <text x="26" y="68" font-size="18" class="t-dark w-700">我的家 · 客厅</text>
+          <text x="26" y="86" font-size="11" class="t-muted">4 台设备在线 · 室内环境舒适</text>
+          <circle cx="290" cy="68" r="14" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+          <text x="290" y="73" text-anchor="middle" font-size="16" class="t-dark">+</text>
+
+          <!-- Weather / Temp Summary Card -->
+          <g id="temp-card">
+            <rect x="24" y="102" width="282" height="96" rx="14" fill="#FFFFFF" stroke="${highlightTempCard ? '#007AFF' : '#E5E7EB'}" stroke-width="${highlightTempCard ? '2' : '1'}"/>
+            ${highlightTempCard ? '<rect x="24" y="102" width="282" height="96" rx="14" fill="#007AFF" fill-opacity="0.06"/>' : ''}
+            <text x="42" y="148" font-size="34" class="t-dark w-700">24°C</text>
+            <text x="132" y="136" font-size="13" class="t-dark w-600">室内舒适</text>
+            <text x="132" y="154" font-size="11" class="t-sec">湿度 48% · PM2.5 优 (12)</text>
+            <rect x="42" y="166" width="84" height="20" rx="10" fill="#ECFDF3"/>
+            <text x="84" y="180" text-anchor="middle" font-size="10" class="t-green w-500">● 空气质量优</text>
+            <circle cx="272" cy="142" r="20" fill="#EEF5FF"/>
+            <circle cx="272" cy="142" r="9" fill="#007AFF"/>
+          </g>
+
+          <!-- Quick Scenes Pills -->
+          <text x="26" y="224" font-size="12" class="t-sec w-600">快捷场景</text>
+          <rect x="24" y="234" width="88" height="34" rx="10" fill="#007AFF"/>
+          <text x="68" y="255" text-anchor="middle" font-size="12" class="t-white w-500">回家模式</text>
+          <rect x="120" y="234" width="88" height="34" rx="10" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+          <text x="164" y="255" text-anchor="middle" font-size="12" class="t-dark w-500">离家布防</text>
+          <rect x="216" y="234" width="88" height="34" rx="10" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+          <text x="260" y="255" text-anchor="middle" font-size="12" class="t-dark w-500">夜间睡眠</text>
+
+          <!-- 2x2 Device Control Tiles -->
+          <text x="26" y="296" font-size="12" class="t-sec w-600">常用设备</text>
+
+          <!-- Tile 1: 客厅空调 -->
+          <rect x="24" y="308" width="135" height="118" rx="14" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+          <circle cx="48" cy="334" r="14" fill="#EEF5FF"/>
+          <text x="48" y="338" text-anchor="middle" font-size="12" class="t-blue w-700">❄</text>
+          <rect x="112" y="324" width="34" height="18" rx="9" fill="#07C160"/>
+          <circle cx="137" cy="333" r="6.5" fill="#FFFFFF"/>
+          <text x="36" y="376" font-size="13" class="t-dark w-600">客厅空调</text>
+          <text x="36" y="396" font-size="11" class="t-blue w-500">制冷 25°C · 运行中</text>
+          <text x="36" y="414" font-size="10" class="t-muted">点击进入房间详情</text>
+
+          <!-- Tile 2: 主灯 -->
+          <rect x="171" y="308" width="135" height="118" rx="14" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+          <circle cx="195" cy="334" r="14" fill="#FFFBEB"/>
+          <text x="195" y="338" text-anchor="middle" font-size="12" class="t-amber w-700">☀</text>
+          <rect x="259" y="324" width="34" height="18" rx="9" fill="#07C160"/>
+          <circle cx="284" cy="333" r="6.5" fill="#FFFFFF"/>
+          <text x="183" y="376" font-size="13" class="t-dark w-600">客厅主灯</text>
+          <text x="183" y="396" font-size="11" class="t-sec">亮度 80% · 暖白</text>
+          <rect x="183" y="406" width="110" height="5" rx="2.5" fill="#F2F3F5"/>
+          <rect x="183" y="406" width="86" height="5" rx="2.5" fill="#F59E0B"/>
+
+          <!-- Tile 3: 新风系统 -->
+          <rect x="24" y="438" width="135" height="118" rx="14" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+          <circle cx="48" cy="464" r="14" fill="#F2F3F5"/>
+          <text x="48" y="468" text-anchor="middle" font-size="12" class="t-sec">≈</text>
+          <rect x="112" y="454" width="34" height="18" rx="9" fill="#E5E7EB"/>
+          <circle cx="121" cy="463" r="6.5" fill="#FFFFFF"/>
+          <text x="36" y="506" font-size="13" class="t-dark w-600">新风系统</text>
+          <text x="36" y="526" font-size="11" class="t-muted">待机中 · 滤芯 92%</text>
+
+          <!-- Tile 4: 窗帘电机 -->
+          <rect x="171" y="438" width="135" height="118" rx="14" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+          <circle cx="195" cy="464" r="14" fill="#ECFDF3"/>
+          <text x="195" y="468" text-anchor="middle" font-size="12" class="t-green">▥</text>
+          <rect x="259" y="454" width="34" height="18" rx="9" fill="#07C160"/>
+          <circle cx="284" cy="463" r="6.5" fill="#FFFFFF"/>
+          <text x="183" y="506" font-size="13" class="t-dark w-600">窗帘电机</text>
+          <text x="183" y="526" font-size="11" class="t-green">已全开 · 100%</text>
+
+          <!-- Bottom TabBar -->
+          <rect x="10" y="608" width="310" height="62" rx="22" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+          <rect x="10" y="608" width="310" height="20" fill="#FFFFFF"/>
+          <line x1="10" y1="608" x2="320" y2="608" stroke="#E5E7EB" stroke-width="1"/>
+          <g text-anchor="middle" font-size="10">
+            <circle cx="52" cy="628" r="7" fill="#007AFF"/>
+            <text x="52" y="649" class="t-blue w-600">首页</text>
+            <circle cx="128" cy="628" r="7" fill="#D1D5DB"/>
+            <text x="128" y="649" class="t-muted">房间</text>
+            <circle cx="204" cy="628" r="7" fill="#D1D5DB"/>
+            <text x="204" y="649" class="t-muted">场景</text>
+            <circle cx="278" cy="628" r="7" fill="#D1D5DB"/>
+            <text x="278" y="649" class="t-muted">我的</text>
+          </g>
+
+          ${showHotspots ? `
+            <!-- Interactive Clickable Hotspot 1: 客厅空调 -->
+            <a href="#workspace-topology.svg" data-nav="workspace-topology.svg" class="svg-nav-link">
+              <rect x="20" y="304" width="143" height="126" rx="16" fill="#007AFF" fill-opacity="0.10" stroke="#007AFF" stroke-width="1.8" stroke-dasharray="5 3"/>
+              <!-- Floating Callout Tag -->
+              <rect x="24" y="280" width="186" height="22" rx="6" fill="#007AFF"/>
+              <text x="117" y="295" text-anchor="middle" font-size="10" class="t-white mono">&lt;a href="./room-detail.svg"&gt;</text>
+              <!-- Cursor pointer icon -->
+              <path d="M148 410 L148 426 L153 422 L157 429 L160 427 L156 420 L162 420 Z" fill="#1F2329" stroke="#FFFFFF" stroke-width="1"/>
+            </a>
+
+            <!-- Interactive Clickable Hotspot 2: 房间 Tab -->
+            <a href="#workspace-topology.svg" data-nav="workspace-topology.svg" class="svg-nav-link">
+              <rect x="96" y="613" width="64" height="44" rx="10" fill="#007AFF" fill-opacity="0.10" stroke="#007AFF" stroke-width="1.6" stroke-dasharray="4 3"/>
+              <rect x="166" y="624" width="146" height="22" rx="6" fill="#1F2329"/>
+              <text x="239" y="639" text-anchor="middle" font-size="10" class="t-white mono">点击跳转 ./room-detail</text>
+            </a>
+          ` : ''}
+        </g>
+      `;
+    }
+
+    // =========================================================================
+    // 6 COMPLETE STANDALONE SVG DEFINITIONS (1440 x 900)
+    // =========================================================================
+    const SCREENS = [
+      // -----------------------------------------------------------------------
+      // SCREEN 1: projects.svg — 项目管理首页
+      // -----------------------------------------------------------------------
+      {
+        id: 'projects.svg',
+        tabLabel: '1. 项目首页',
+        title: '项目管理首页 (Projects Dashboard)',
+        desc: '多项目管理、PC/移动版统计、仅前端删除保护、MCP 内外网接入端点与全局动态',
+        svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 900" width="1440" height="900">
+          ${SVG_COMMON_STYLE}
+          <!-- App Background -->
+          <rect x="0" y="0" width="1440" height="900" fill="#F5F6F8"/>
+
+          <!-- Top Header (56px) -->
+          <rect x="0" y="0" width="1440" height="56" fill="#FFFFFF"/>
+          <line x1="0" y1="56" x2="1440" y2="56" stroke="#E5E7EB" stroke-width="1"/>
+
+          <!-- Brand Logo -->
+          <rect x="36" y="14" width="28" height="28" rx="7" fill="#007AFF"/>
+          <path d="M44 28 L50 22 L56 28 L50 34 Z" fill="#FFFFFF"/>
+          <text x="74" y="33" font-size="16" class="t-dark w-700">SVG Studio</text>
+          <rect x="168" y="18" width="70" height="20" rx="5" fill="#F2F3F5"/>
+          <text x="203" y="32" text-anchor="middle" font-size="11" class="t-sec w-500">AI GUI 平台</text>
+
+          <!-- Center Nav Links -->
+          <text x="340" y="33" font-size="14" class="t-blue w-600">项目列表</text>
+          <rect x="336" y="53" width="64" height="3" rx="1.5" fill="#007AFF"/>
+
+          <a href="#mcp-logs.svg" data-nav="mcp-logs.svg" class="svg-nav-link">
+            <rect x="424" y="12" width="104" height="32" rx="6" fill="transparent"/>
+            <text x="434" y="33" font-size="14" class="t-sec w-500">MCP 日志审计</text>
+          </a>
+          <text x="556" y="33" font-size="14" class="t-sec w-500">接入配置</text>
+
+          <!-- Right Status Pills -->
+          <rect x="1084" y="14" width="152" height="28" rx="14" fill="#ECFDF3" stroke="#BBF7D0" stroke-width="1"/>
+          <circle cx="1100" cy="28" r="4" fill="#07C160"/>
+          <text x="1112" y="32" font-size="12" class="t-green w-500">服务运行中 :31209</text>
+
+          <rect x="1248" y="14" width="156" height="28" rx="14" fill="#F7F8FA" stroke="#E5E7EB" stroke-width="1"/>
+          <text x="1326" y="32" text-anchor="middle" font-size="11" class="t-sec mono">内网直连 /mcp/gui</text>
+
+          <!-- Toolbar Row -->
+          <text x="36" y="100" font-size="22" class="t-dark w-700">设计项目 (3)</text>
+          <text x="174" y="99" font-size="12" class="t-muted">仅支持在前端删除项目 · MCP 工具不可删除项目</text>
+
+          <!-- Search Input -->
+          <rect x="944" y="78" width="220" height="36" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+          <text x="960" y="100" font-size="12" class="t-muted">🔍 搜索项目名称或 ID...</text>
+          <!-- Sort Dropdown -->
+          <rect x="1176" y="78" width="110" height="36" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+          <text x="1231" y="100" text-anchor="middle" font-size="12" class="t-dark">按最近更新 ▾</text>
+          <!-- Primary Button -->
+          <rect x="1298" y="78" width="106" height="36" rx="8" fill="#007AFF"/>
+          <text x="1351" y="100" text-anchor="middle" font-size="13" class="t-white w-500">+ 新建项目</text>
+
+          <!-- =============================================================== -->
+          <!-- Project Cards Grid (3 Cards, y=136..556) -->
+          <!-- =============================================================== -->
+
+          <!-- CARD 1: 智联家居控制端 -->
+          <g transform="translate(36, 136)">
+            <rect x="0" y="0" width="440" height="416" rx="10" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+            <!-- Mini Preview Area -->
+            <rect x="1" y="1" width="438" height="214" rx="9" fill="#F7F8FA"/>
+            <line x1="0" y1="215" x2="440" y2="215" stroke="#E5E7EB" stroke-width="1"/>
+            <!-- Mini PC + Mobile Wireframe -->
+            <rect x="34" y="28" width="236" height="156" rx="8" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1"/>
+            <rect x="34" y="28" width="236" height="20" rx="8" fill="#F2F3F5"/>
+            <circle cx="46" cy="38" r="3" fill="#EF4444"/>
+            <circle cx="56" cy="38" r="3" fill="#F59E0B"/>
+            <circle cx="66" cy="38" r="3" fill="#07C160"/>
+            <rect x="46" y="60" width="52" height="110" rx="4" fill="#F7F8FA"/>
+            <rect x="108" y="60" width="148" height="44" rx="6" fill="#EEF5FF"/>
+            <rect x="108" y="112" width="70" height="58" rx="6" fill="#F7F8FA" stroke="#E5E7EB"/>
+            <rect x="186" y="112" width="70" height="58" rx="6" fill="#F7F8FA" stroke="#E5E7EB"/>
+            <!-- Mini Mobile overlapping -->
+            <rect x="292" y="22" width="106" height="172" rx="14" fill="#FFFFFF" stroke="#007AFF" stroke-width="1.5"/>
+            <rect x="328" y="28" width="34" height="6" rx="3" fill="#1F2329"/>
+            <rect x="304" y="44" width="82" height="34" rx="6" fill="#EEF5FF"/>
+            <text x="314" y="66" font-size="12" class="t-blue w-700">24°C</text>
+            <rect x="304" y="86" width="38" height="42" rx="6" fill="#F7F8FA" stroke="#E5E7EB"/>
+            <rect x="348" y="86" width="38" height="42" rx="6" fill="#F7F8FA" stroke="#E5E7EB"/>
+            <rect x="304" y="136" width="82" height="36" rx="6" fill="#ECFDF3"/>
+
+            <!-- Card Body -->
+            <text x="20" y="248" font-size="16" class="t-dark w-700">智联家居控制端</text>
+            <rect x="358" y="232" width="62" height="22" rx="5" fill="#EEF5FF"/>
+            <text x="389" y="247" text-anchor="middle" font-size="11" class="t-blue mono w-600">v5 最新</text>
+            <text x="20" y="268" font-size="12" class="t-muted mono">smart-home</text>
+
+            <!-- Stats Pills -->
+            <rect x="20" y="284" width="82" height="24" rx="5" fill="#F7F8FA"/>
+            <text x="61" y="300" text-anchor="middle" font-size="11" class="t-sec">PC 版 8 页</text>
+            <rect x="110" y="284" width="96" height="24" rx="5" fill="#F7F8FA"/>
+            <text x="158" y="300" text-anchor="middle" font-size="11" class="t-sec">移动版 14 页</text>
+            <rect x="214" y="284" width="76" height="24" rx="5" fill="#FFFBEB"/>
+            <text x="252" y="300" text-anchor="middle" font-size="11" class="t-amber w-500">孤立 2 页</text>
+
+            <text x="20" y="336" font-size="12" class="t-muted">● 2 分钟前由 MCP (patch_svg) 更新</text>
+
+            <!-- Action Bar -->
+            <line x1="0" y1="360" x2="440" y2="360" stroke="#E5E7EB" stroke-width="1"/>
+            <a href="#workspace-tree.svg" data-nav="workspace-tree.svg" class="svg-nav-link">
+              <rect x="14" y="372" width="102" height="32" rx="6" fill="#EEF5FF"/>
+              <text x="65" y="392" text-anchor="middle" font-size="12" class="t-blue w-600">进入工作台 →</text>
+            </a>
+            <text x="156" y="392" text-anchor="middle" font-size="12" class="t-sec w-500">信息编辑</text>
+            <text x="234" y="392" text-anchor="middle" font-size="12" class="t-sec w-500">打包 ZIP</text>
+            <text x="404" y="392" text-anchor="middle" font-size="12" class="t-red w-500">删除</text>
+          </g>
+
+          <!-- CARD 2: 云端工单客服台 -->
+          <g transform="translate(500, 136)">
+            <rect x="0" y="0" width="440" height="416" rx="10" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+            <rect x="1" y="1" width="438" height="214" rx="9" fill="#F7F8FA"/>
+            <line x1="0" y1="215" x2="440" y2="215" stroke="#E5E7EB" stroke-width="1"/>
+            <!-- Mini SaaS Desktop Wireframe -->
+            <rect x="36" y="24" width="368" height="168" rx="8" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1"/>
+            <rect x="36" y="24" width="64" height="168" rx="8" fill="#F7F8FA"/>
+            <rect x="46" y="42" width="44" height="10" rx="3" fill="#007AFF"/>
+            <rect x="46" y="62" width="44" height="8" rx="3" fill="#E5E7EB"/>
+            <rect x="46" y="78" width="44" height="8" rx="3" fill="#E5E7EB"/>
+            <rect x="114" y="38" width="274" height="28" rx="5" fill="#F7F8FA"/>
+            <rect x="114" y="76" width="84" height="42" rx="5" fill="#ECFDF3"/>
+            <rect x="208" y="76" width="84" height="42" rx="5" fill="#EEF5FF"/>
+            <rect x="302" y="76" width="86" height="42" rx="5" fill="#F7F8FA"/>
+            <rect x="114" y="128" width="274" height="50" rx="5" fill="#FFFFFF" stroke="#E5E7EB"/>
+
+            <text x="20" y="248" font-size="16" class="t-dark w-700">云端工单客服台</text>
+            <rect x="358" y="232" width="62" height="22" rx="5" fill="#F2F3F5"/>
+            <text x="389" y="247" text-anchor="middle" font-size="11" class="t-sec mono w-600">v12</text>
+            <text x="20" y="268" font-size="12" class="t-muted mono">cloud-desk</text>
+
+            <rect x="20" y="284" width="90" height="24" rx="5" fill="#F7F8FA"/>
+            <text x="65" y="300" text-anchor="middle" font-size="11" class="t-sec">PC 版 12 页</text>
+            <rect x="118" y="284" width="88" height="24" rx="5" fill="#F7F8FA"/>
+            <text x="162" y="300" text-anchor="middle" font-size="11" class="t-sec">移动版 4 页</text>
+            <rect x="214" y="284" width="76" height="24" rx="5" fill="#ECFDF3"/>
+            <text x="252" y="300" text-anchor="middle" font-size="11" class="t-green w-500">孤立 0 页</text>
+
+            <text x="20" y="336" font-size="12" class="t-muted">● 3 小时前由 MCP (write_svg) 更新</text>
+
+            <line x1="0" y1="360" x2="440" y2="360" stroke="#E5E7EB" stroke-width="1"/>
+            <a href="#workspace-tree.svg" data-nav="workspace-tree.svg" class="svg-nav-link">
+              <rect x="14" y="372" width="102" height="32" rx="6" fill="#EEF5FF"/>
+              <text x="65" y="392" text-anchor="middle" font-size="12" class="t-blue w-600">进入工作台 →</text>
+            </a>
+            <text x="156" y="392" text-anchor="middle" font-size="12" class="t-sec w-500">信息编辑</text>
+            <text x="234" y="392" text-anchor="middle" font-size="12" class="t-sec w-500">打包 ZIP</text>
+            <text x="404" y="392" text-anchor="middle" font-size="12" class="t-red w-500">删除</text>
+          </g>
+
+          <!-- CARD 3: 极简记账助手 -->
+          <g transform="translate(964, 136)">
+            <rect x="0" y="0" width="440" height="416" rx="10" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+            <rect x="1" y="1" width="438" height="214" rx="9" fill="#F7F8FA"/>
+            <line x1="0" y1="215" x2="440" y2="215" stroke="#E5E7EB" stroke-width="1"/>
+            <!-- Mini Dual Mobile Wireframes -->
+            <rect x="96" y="22" width="110" height="172" rx="14" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1.2"/>
+            <rect x="108" y="42" width="86" height="44" rx="8" fill="#07C160" fill-opacity="0.12"/>
+            <text x="118" y="69" font-size="13" class="t-green w-700">¥ 3,280</text>
+            <rect x="108" y="96" width="86" height="18" rx="4" fill="#F7F8FA"/>
+            <rect x="108" y="120" width="86" height="18" rx="4" fill="#F7F8FA"/>
+            <rect x="108" y="144" width="86" height="18" rx="4" fill="#F7F8FA"/>
+
+            <rect x="234" y="22" width="110" height="172" rx="14" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1.2"/>
+            <circle cx="289" cy="84" r="30" fill="none" stroke="#EEF5FF" stroke-width="10"/>
+            <path d="M289 54 A30 30 0 0 1 319 84" fill="none" stroke="#007AFF" stroke-width="10"/>
+            <rect x="248" y="132" width="82" height="12" rx="3" fill="#F2F3F5"/>
+            <rect x="248" y="152" width="60" height="12" rx="3" fill="#F2F3F5"/>
+
+            <text x="20" y="248" font-size="16" class="t-dark w-700">极简记账助手</text>
+            <rect x="358" y="232" width="62" height="22" rx="5" fill="#F2F3F5"/>
+            <text x="389" y="247" text-anchor="middle" font-size="11" class="t-sec mono w-600">v8</text>
+            <text x="20" y="268" font-size="12" class="t-muted mono">lite-ledger</text>
+
+            <rect x="20" y="284" width="82" height="24" rx="5" fill="#F7F8FA"/>
+            <text x="61" y="300" text-anchor="middle" font-size="11" class="t-sec">PC 版 2 页</text>
+            <rect x="110" y="284" width="96" height="24" rx="5" fill="#F7F8FA"/>
+            <text x="158" y="300" text-anchor="middle" font-size="11" class="t-sec">移动版 11 页</text>
+            <rect x="214" y="284" width="76" height="24" rx="5" fill="#FFFBEB"/>
+            <text x="252" y="300" text-anchor="middle" font-size="11" class="t-amber w-500">孤立 1 页</text>
+
+            <text x="20" y="336" font-size="12" class="t-muted">● 昨天由前端源码编辑保存</text>
+
+            <line x1="0" y1="360" x2="440" y2="360" stroke="#E5E7EB" stroke-width="1"/>
+            <a href="#workspace-tree.svg" data-nav="workspace-tree.svg" class="svg-nav-link">
+              <rect x="14" y="372" width="102" height="32" rx="6" fill="#EEF5FF"/>
+              <text x="65" y="392" text-anchor="middle" font-size="12" class="t-blue w-600">进入工作台 →</text>
+            </a>
+            <text x="156" y="392" text-anchor="middle" font-size="12" class="t-sec w-500">信息编辑</text>
+            <text x="234" y="392" text-anchor="middle" font-size="12" class="t-sec w-500">打包 ZIP</text>
+            <text x="404" y="392" text-anchor="middle" font-size="12" class="t-red w-500">删除</text>
+          </g>
+
+          <!-- =============================================================== -->
+          <!-- Bottom Compact Info Strip (y=580..864) -->
+          <!-- =============================================================== -->
+
+          <!-- Left Panel: MCP 接入端点状态 -->
+          <g transform="translate(36, 580)">
+            <rect x="0" y="0" width="670" height="284" rx="10" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+            <text x="24" y="36" font-size="15" class="t-dark w-700">MCP 接入端点状态</text>
+            <rect x="524" y="18" width="122" height="24" rx="12" fill="#ECFDF3"/>
+            <text x="585" y="34" text-anchor="middle" font-size="11" class="t-green w-500">● Streamable HTTP</text>
+            <line x1="0" y1="54" x2="670" y2="54" stroke="#E5E7EB" stroke-width="1"/>
+
+            <!-- Row 1: LAN -->
+            <text x="24" y="84" font-size="12" class="t-sec w-600">内网 / 本地直连 (免鉴权)</text>
+            <rect x="24" y="94" width="622" height="38" rx="8" fill="#F7F8FA" stroke="#E5E7EB" stroke-width="1"/>
+            <text x="40" y="117" font-size="12" class="t-dark mono">http://localhost:31209/mcp/gui</text>
+            <rect x="576" y="101" width="60" height="24" rx="5" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+            <text x="606" y="117" text-anchor="middle" font-size="11" class="t-blue w-500">复制</text>
+
+            <!-- Row 2: Public Token -->
+            <text x="24" y="160" font-size="12" class="t-sec w-600">公网安全访问 (Token 路径校验)</text>
+            <rect x="24" y="170" width="622" height="38" rx="8" fill="#F7F8FA" stroke="#E5E7EB" stroke-width="1"/>
+            <text x="40" y="193" font-size="12" class="t-dark mono">https://gui.example.com/mcp/gui/sk_••••••••9f2a</text>
+            <rect x="576" y="177" width="60" height="24" rx="5" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+            <text x="606" y="193" text-anchor="middle" font-size="11" class="t-blue w-500">复制</text>
+
+            <!-- Footer Note -->
+            <text x="24" y="242" font-size="12" class="t-muted">存储引擎：物理目录 (FS) + node:sqlite · 已启用 XML 合法性强制拦截与软删除回收站</text>
+            <text x="24" y="262" font-size="12" class="t-muted">兼容模式：已内置 stdio 本地桥接脚本 (scripts/mcp-stdio-bridge.mjs)</text>
+          </g>
+
+          <!-- Right Panel: 最近全局动态 -->
+          <g transform="translate(734, 580)">
+            <rect x="0" y="0" width="670" height="284" rx="10" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+            <text x="24" y="36" font-size="15" class="t-dark w-700">最近全局动态</text>
+            <a href="#mcp-logs.svg" data-nav="mcp-logs.svg" class="svg-nav-link">
+              <rect x="516" y="16" width="134" height="28" rx="6" fill="#EEF5FF"/>
+              <text x="583" y="34" text-anchor="middle" font-size="12" class="t-blue w-500">查看完整 MCP 日志 →</text>
+            </a>
+            <line x1="0" y1="54" x2="670" y2="54" stroke="#E5E7EB" stroke-width="1"/>
+
+            <!-- Timeline Item 1 -->
+            <circle cx="32" cy="84" r="4.5" fill="#007AFF"/>
+            <text x="48" y="88" font-size="13" class="t-dark w-500">MCP patch_svg</text>
+            <text x="160" y="88" font-size="12" class="t-sec mono">smart-home/mobile/main/home.svg</text>
+            <text x="646" y="88" text-anchor="end" font-size="12" class="t-muted">2 分钟前</text>
+            <line x1="24" y1="108" x2="646" y2="108" stroke="#F2F3F5" stroke-width="1"/>
+
+            <!-- Timeline Item 2 -->
+            <circle cx="32" cy="134" r="4.5" fill="#07C160"/>
+            <text x="48" y="138" font-size="13" class="t-dark w-500">MCP write_svg</text>
+            <text x="160" y="138" font-size="12" class="t-sec mono">smart-home/mobile/main/room-detail.svg</text>
+            <text x="646" y="138" text-anchor="end" font-size="12" class="t-muted">5 分钟前</text>
+            <line x1="24" y1="158" x2="646" y2="158" stroke="#F2F3F5" stroke-width="1"/>
+
+            <!-- Timeline Item 3 -->
+            <circle cx="32" cy="184" r="4.5" fill="#F59E0B"/>
+            <text x="48" y="188" font-size="13" class="t-dark w-500">MCP 软删除</text>
+            <text x="160" y="188" font-size="12" class="t-sec mono">smart-home/mobile/drafts/old-nav.svg</text>
+            <text x="646" y="188" text-anchor="end" font-size="12" class="t-muted">12 分钟前</text>
+            <line x1="24" y1="208" x2="646" y2="208" stroke="#F2F3F5" stroke-width="1"/>
+
+            <!-- Timeline Item 4 -->
+            <circle cx="32" cy="234" r="4.5" fill="#8F959E"/>
+            <text x="48" y="238" font-size="13" class="t-dark w-500">前端源码保存</text>
+            <text x="160" y="238" font-size="12" class="t-sec mono">lite-ledger/mobile/stats/monthly.svg (v8)</text>
+            <text x="646" y="238" text-anchor="end" font-size="12" class="t-muted">昨天 19:40</text>
+          </g>
+        </svg>`
+      },
+
+      // -----------------------------------------------------------------------
+      // SCREEN 2: workspace-tree.svg — 工作台 · 目录树与交互预览
+      // -----------------------------------------------------------------------
+      {
+        id: 'workspace-tree.svg',
+        tabLabel: '2. 目录树交互',
+        title: '工作台 · 目录树与交互预览 (Workspace Tree)',
+        desc: '物理目录树、关联/孤立徽标、手机壳实时交互预览、可点击热区高亮与右侧跳链检视器',
+        svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 900" width="1440" height="900">
+          ${SVG_COMMON_STYLE}
+          <defs>
+            <pattern id="dot-grid-tree" width="20" height="20" patternUnits="userSpaceOnUse">
+              <circle cx="2" cy="2" r="1" fill="#D5DAE3"/>
+            </pattern>
+          </defs>
+
+          <!-- Center Canvas Background -->
+          <rect x="0" y="0" width="1440" height="900" fill="#F5F6F8"/>
+          <rect x="268" y="52" width="872" height="848" fill="url(#dot-grid-tree)"/>
+
+          ${buildWorkspaceTopBar('tree')}
+
+          <!-- =============================================================== -->
+          <!-- Left Sidebar: Physical Directory Tree (x=0..268, y=52..900) -->
+          <!-- =============================================================== -->
+          <rect x="0" y="52" width="268" height="848" fill="#FFFFFF"/>
+          <line x1="268" y1="52" x2="268" y2="900" stroke="#E5E7EB" stroke-width="1"/>
+
+          <!-- Sidebar Header -->
+          <text x="16" y="80" font-size="12" class="t-dark w-600 mono">物理目录 /mobile/</text>
+          <text x="252" y="80" text-anchor="end" font-size="11" class="t-muted">14 个文件</text>
+
+          <!-- Filter Pills -->
+          <rect x="16" y="94" width="66" height="26" rx="6" fill="#EEF5FF"/>
+          <text x="49" y="111" text-anchor="middle" font-size="11" class="t-blue w-600">全部 14</text>
+          <rect x="88" y="94" width="80" height="26" rx="6" fill="#F7F8FA"/>
+          <text x="128" y="111" text-anchor="middle" font-size="11" class="t-sec">有关联 12</text>
+          <rect x="174" y="94" width="78" height="26" rx="6" fill="#FFFBEB"/>
+          <text x="213" y="111" text-anchor="middle" font-size="11" class="t-amber w-500">孤立 2</text>
+
+          <line x1="0" y1="132" x2="268" y2="132" stroke="#F2F3F5" stroke-width="1"/>
+
+          <!-- Directory Tree Items -->
+          <g font-size="12">
+            <!-- Folder: auth/ -->
+            <text x="16" y="160" class="t-sec w-600">▾ 📁 auth/</text>
+            <text x="38" y="188" class="t-dark mono">📄 login.svg</text>
+            <rect x="210" y="175" width="42" height="18" rx="4" fill="#F2F3F5"/>
+            <text x="231" y="188" text-anchor="middle" font-size="10" class="t-sec">关联</text>
+
+            <text x="38" y="216" class="t-dark mono">📄 verify.svg</text>
+            <rect x="210" y="203" width="42" height="18" rx="4" fill="#F2F3F5"/>
+            <text x="231" y="216" text-anchor="middle" font-size="10" class="t-sec">关联</text>
+
+            <!-- Folder: main/ -->
+            <text x="16" y="252" class="t-sec w-600">▾ 📁 main/</text>
+
+            <!-- Active Item: home.svg -->
+            <rect x="12" y="264" width="244" height="32" rx="7" fill="#EEF5FF" stroke="#B3D7FF" stroke-width="1"/>
+            <text x="38" y="284" class="t-blue w-600 mono">📄 home.svg</text>
+            <rect x="216" y="271" width="30" height="18" rx="4" fill="#007AFF"/>
+            <text x="231" y="284" text-anchor="middle" font-size="10" class="t-white mono w-600">v5</text>
+
+            <text x="38" y="316" class="t-dark mono">📄 room-detail.svg</text>
+            <rect x="210" y="303" width="42" height="18" rx="4" fill="#F2F3F5"/>
+            <text x="231" y="316" text-anchor="middle" font-size="10" class="t-sec">关联</text>
+
+            <text x="38" y="344" class="t-dark mono">📄 device-panel.svg</text>
+            <rect x="210" y="331" width="42" height="18" rx="4" fill="#F2F3F5"/>
+            <text x="231" y="344" text-anchor="middle" font-size="10" class="t-sec">关联</text>
+
+            <!-- Folder: settings/ -->
+            <text x="16" y="380" class="t-sec w-600">▾ 📁 settings/</text>
+            <text x="38" y="408" class="t-dark mono">📄 profile.svg</text>
+            <rect x="210" y="395" width="42" height="18" rx="4" fill="#F2F3F5"/>
+            <text x="231" y="408" text-anchor="middle" font-size="10" class="t-sec">关联</text>
+
+            <text x="38" y="436" class="t-dark mono">📄 wifi-config.svg</text>
+            <rect x="210" y="423" width="42" height="18" rx="4" fill="#F2F3F5"/>
+            <text x="231" y="436" text-anchor="middle" font-size="10" class="t-sec">关联</text>
+
+            <!-- Folder: drafts/ -->
+            <text x="16" y="472" class="t-sec w-600">▾ 📁 drafts/</text>
+            <text x="38" y="500" class="t-dark mono">📄 promo-banner.svg</text>
+            <rect x="210" y="487" width="42" height="18" rx="4" fill="#FFFBEB" stroke="#FDE68A"/>
+            <text x="231" y="500" text-anchor="middle" font-size="10" class="t-amber w-600">孤立</text>
+
+            <text x="38" y="528" class="t-dark mono">📄 empty-state.svg</text>
+            <rect x="210" y="515" width="42" height="18" rx="4" fill="#FFFBEB" stroke="#FDE68A"/>
+            <text x="231" y="528" text-anchor="middle" font-size="10" class="t-amber w-600">孤立</text>
+          </g>
+
+          <!-- Bottom Docked Trash Section -->
+          <line x1="0" y1="834" x2="268" y2="834" stroke="#E5E7EB" stroke-width="1"/>
+          <rect x="12" y="846" width="244" height="40" rx="8" fill="#F7F8FA" stroke="#E5E7EB" stroke-width="1"/>
+          <text x="24" y="870" font-size="12" class="t-sec w-500">🗑 回收站 (2 软删除)</text>
+          <text x="244" y="870" text-anchor="end" font-size="11" class="t-blue w-500">查看/恢复</text>
+
+          <!-- =============================================================== -->
+          <!-- Center Interactive Canvas (x=268..1140, y=52..900) -->
+          <!-- =============================================================== -->
+          <!-- Floating Canvas Toolbar -->
+          <rect x="292" y="68" width="824" height="42" rx="10" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+          <rect x="302" y="76" width="26" height="26" rx="5" fill="#F7F8FA"/>
+          <text x="315" y="93" text-anchor="middle" font-size="12" class="t-sec">←</text>
+          <rect x="332" y="76" width="26" height="26" rx="5" fill="#F7F8FA"/>
+          <text x="345" y="93" text-anchor="middle" font-size="12" class="t-muted">→</text>
+          <rect x="362" y="76" width="26" height="26" rx="5" fill="#F7F8FA"/>
+          <text x="375" y="93" text-anchor="middle" font-size="12" class="t-sec">⟳</text>
+          <line x1="398" y1="78" x2="398" y2="100" stroke="#E5E7EB" stroke-width="1"/>
+          <text x="410" y="93" font-size="12" class="t-muted mono">mobile / main /</text>
+          <text x="520" y="93" font-size="12" class="t-dark w-600 mono">home.svg</text>
+
+          <!-- Right side of Canvas Toolbar -->
+          <rect x="738" y="76" width="128" height="26" rx="6" fill="#EEF5FF" stroke="#B3D7FF" stroke-width="1"/>
+          <text x="802" y="93" text-anchor="middle" font-size="11" class="t-blue w-500">☑ 显示可点击热区</text>
+          <rect x="876" y="76" width="60" height="26" rx="6" fill="#F7F8FA"/>
+          <text x="906" y="93" text-anchor="middle" font-size="11" class="t-dark mono">100%</text>
+          <rect x="946" y="76" width="76" height="26" rx="6" fill="#FFFFFF" stroke="#E5E7EB"/>
+          <text x="984" y="93" text-anchor="middle" font-size="11" class="t-dark">复制 SVG</text>
+          <rect x="1030" y="76" width="74" height="26" rx="6" fill="#FFFFFF" stroke="#E5E7EB"/>
+          <text x="1067" y="93" text-anchor="middle" font-size="11" class="t-dark">↓ 下载</text>
+
+          <!-- Centered Mobile Device Preview (with Hotspots) -->
+          ${buildHomePhoneMockup(539, 134, 1, true, false)}
+
+          <!-- =============================================================== -->
+          <!-- Right Inspector Drawer (x=1140..1440, y=52..900) -->
+          <!-- =============================================================== -->
+          <rect x="1140" y="52" width="300" height="848" fill="#FFFFFF"/>
+          <line x1="1140" y1="52" x2="1140" y2="900" stroke="#E5E7EB" stroke-width="1"/>
+
+          <!-- Inspector Tabs -->
+          <text x="1215" y="84" text-anchor="middle" font-size="13" class="t-blue w-600">页面与跳链</text>
+          <rect x="1156" y="96" width="118" height="2.5" rx="1" fill="#007AFF"/>
+          <a href="#editor-history.svg" data-nav="editor-history.svg" class="svg-nav-link">
+            <rect x="1286" y="64" width="138" height="32" rx="6" fill="transparent"/>
+            <text x="1355" y="84" text-anchor="middle" font-size="13" class="t-sec w-500">历史版本 (5)</text>
+          </a>
+          <line x1="1140" y1="99" x2="1440" y2="99" stroke="#E5E7EB" stroke-width="1"/>
+
+          <!-- Section 1: 基础信息 -->
+          <text x="1160" y="128" font-size="12" class="t-sec w-600">基础信息</text>
+          <rect x="1160" y="140" width="260" height="114" rx="8" fill="#F7F8FA" stroke="#E5E7EB" stroke-width="1"/>
+          <text x="1174" y="164" font-size="11" class="t-muted">物理路径</text>
+          <text x="1406" y="164" text-anchor="end" font-size="11" class="t-dark mono">mobile/main/home.svg</text>
+          <text x="1174" y="188" font-size="11" class="t-muted">画布尺寸</text>
+          <text x="1406" y="188" text-anchor="end" font-size="11" class="t-dark mono">390 × 844</text>
+          <text x="1174" y="212" font-size="11" class="t-muted">文件大小</text>
+          <text x="1406" y="212" text-anchor="end" font-size="11" class="t-dark mono">14.2 KB</text>
+          <text x="1174" y="236" font-size="11" class="t-muted">安全校验</text>
+          <text x="1406" y="236" text-anchor="end" font-size="11" class="t-green w-500">XML 合法 · 已禁 script ✓</text>
+
+          <!-- Section 2: 出链 -->
+          <text x="1160" y="286" font-size="12" class="t-sec w-600">出链 · 点击可跳转 (3)</text>
+          <a href="#workspace-topology.svg" data-nav="workspace-topology.svg" class="svg-nav-link">
+            <rect x="1160" y="298" width="260" height="36" rx="7" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+            <text x="1174" y="320" font-size="12" class="t-blue mono">./room-detail.svg</text>
+            <text x="1406" y="320" text-anchor="end" font-size="12" class="t-muted">→</text>
+          </a>
+          <rect x="1160" y="342" width="260" height="36" rx="7" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+          <text x="1174" y="364" font-size="12" class="t-blue mono">./device-panel.svg</text>
+          <text x="1406" y="364" text-anchor="end" font-size="12" class="t-muted">→</text>
+          <rect x="1160" y="386" width="260" height="36" rx="7" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+          <text x="1174" y="408" font-size="12" class="t-blue mono">../settings/profile.svg</text>
+          <text x="1406" y="408" text-anchor="end" font-size="12" class="t-muted">→</text>
+
+          <!-- Section 3: 入链 -->
+          <text x="1160" y="456" font-size="12" class="t-sec w-600">入链 · 被引用 (2)</text>
+          <rect x="1160" y="468" width="260" height="34" rx="7" fill="#F7F8FA"/>
+          <text x="1174" y="489" font-size="11" class="t-dark mono">../auth/login.svg</text>
+          <rect x="1160" y="510" width="260" height="34" rx="7" fill="#F7F8FA"/>
+          <text x="1174" y="531" font-size="11" class="t-dark mono">./room-detail.svg (back)</text>
+
+          <!-- Section 4: 最新版本 -->
+          <text x="1160" y="582" font-size="12" class="t-sec w-600">最新版本快照</text>
+          <rect x="1160" y="594" width="260" height="106" rx="8" fill="#F7F8FA" stroke="#E5E7EB" stroke-width="1"/>
+          <rect x="1174" y="608" width="32" height="20" rx="4" fill="#EEF5FF"/>
+          <text x="1190" y="622" text-anchor="middle" font-size="11" class="t-blue mono w-600">v5</text>
+          <text x="1214" y="622" font-size="12" class="t-dark w-600">MCP patch_svg</text>
+          <text x="1406" y="622" text-anchor="end" font-size="11" class="t-muted">2分钟前</text>
+          <text x="1174" y="650" font-size="12" class="t-sec">优化温度卡片圆角并添加房间</text>
+          <text x="1174" y="668" font-size="12" class="t-sec">跳转热区</text>
+
+          <a href="#editor-history.svg" data-nav="editor-history.svg" class="svg-nav-link">
+            <rect x="1160" y="716" width="124" height="36" rx="8" fill="#007AFF"/>
+            <text x="1222" y="738" text-anchor="middle" font-size="12" class="t-white w-500">编辑源码</text>
+          </a>
+          <a href="#editor-history.svg" data-nav="editor-history.svg" class="svg-nav-link">
+            <rect x="1296" y="716" width="124" height="36" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+            <text x="1358" y="738" text-anchor="middle" font-size="12" class="t-dark w-500">版本与回滚</text>
+          </a>
+        </svg>`
+      },
+
+      // -----------------------------------------------------------------------
+      // SCREEN 3: workspace-topology.svg — 工作台 · 关系拓扑图与孤立页视图
+      // -----------------------------------------------------------------------
+      {
+        id: 'workspace-topology.svg',
+        tabLabel: '3. 关系拓扑图',
+        title: '工作台 · 关系拓扑图与孤立页视图 (Flow Topology)',
+        desc: '自动解析 <a href> 有向跳转连线、入口页高亮以及右侧独立的孤立页面分区',
+        svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 900" width="1440" height="900">
+          ${SVG_COMMON_STYLE}
+          <defs>
+            <pattern id="dot-grid-topo" width="20" height="20" patternUnits="userSpaceOnUse">
+              <circle cx="2" cy="2" r="1" fill="#D5DAE3"/>
+            </pattern>
+            <marker id="arrow-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#007AFF"/>
+            </marker>
+            <marker id="arrow-gray" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748B"/>
+            </marker>
+          </defs>
+
+          <!-- Full Canvas Background -->
+          <rect x="0" y="0" width="1440" height="900" fill="#F5F6F8"/>
+          <rect x="0" y="52" width="1440" height="848" fill="url(#dot-grid-topo)"/>
+
+          ${buildWorkspaceTopBar('topology')}
+
+          <!-- Floating Top-Left Legend & Stats Bar -->
+          <rect x="32" y="70" width="548" height="38" rx="9" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+          <circle cx="52" cy="89" r="4.5" fill="#007AFF"/>
+          <text x="64" y="93" font-size="12" class="t-dark w-500">关联节点 6</text>
+          <text x="142" y="93" font-size="12" class="t-sec">·  跳转连线 6</text>
+          <circle cx="238" cy="89" r="4.5" fill="#F59E0B"/>
+          <text x="250" y="93" font-size="12" class="t-amber w-500">孤立页面 2</text>
+          <line x1="330" y1="79" x2="330" y2="99" stroke="#E5E7EB" stroke-width="1"/>
+          <rect x="344" y="76" width="84" height="26" rx="6" fill="#F7F8FA"/>
+          <text x="386" y="93" text-anchor="middle" font-size="11" class="t-dark">自动排版</text>
+          <rect x="438" y="76" width="84" height="26" rx="6" fill="#F7F8FA"/>
+          <text x="480" y="93" text-anchor="middle" font-size="11" class="t-dark">适应画布</text>
+
+          <!-- =============================================================== -->
+          <!-- Smooth Cubic Bézier Edges Between Connected Nodes -->
+          <!-- =============================================================== -->
+          <!-- login -> home -->
+          <path d="M 232 390 C 276 390, 276 390, 314 390" fill="none" stroke="#007AFF" stroke-width="2" marker-end="url(#arrow-blue)"/>
+          <rect x="242" y="366" width="64" height="20" rx="10" fill="#FFFFFF" stroke="#B3D7FF"/>
+          <text x="274" y="380" text-anchor="middle" font-size="10" class="t-blue w-500">登录成功</text>
+
+          <!-- home -> room-detail -->
+          <path d="M 496 340 C 546 340, 546 250, 594 250" fill="none" stroke="#007AFF" stroke-width="2" marker-end="url(#arrow-blue)"/>
+          <rect x="514" y="274" width="64" height="20" rx="10" fill="#FFFFFF" stroke="#B3D7FF"/>
+          <text x="546" y="288" text-anchor="middle" font-size="10" class="t-blue w-500">点击房间</text>
+
+          <!-- home -> device-panel -->
+          <path d="M 496 440 C 546 440, 546 560, 594 560" fill="none" stroke="#007AFF" stroke-width="2" marker-end="url(#arrow-blue)"/>
+          <rect x="514" y="492" width="64" height="20" rx="10" fill="#FFFFFF" stroke="#B3D7FF"/>
+          <text x="546" y="506" text-anchor="middle" font-size="10" class="t-blue w-500">控制面板</text>
+
+          <!-- room-detail -> home (back) -->
+          <path d="M 600 296 C 562 320, 536 376, 502 376" fill="none" stroke="#64748B" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arrow-gray)"/>
+          <rect x="506" y="330" width="90" height="18" rx="9" fill="#FFFFFF" stroke="#D1D5DB"/>
+          <text x="551" y="342" text-anchor="middle" font-size="9" class="t-sec mono">action="back"</text>
+
+          <!-- room-detail -> profile -->
+          <path d="M 776 250 C 818 250, 818 300, 856 300" fill="none" stroke="#64748B" stroke-width="1.8" marker-end="url(#arrow-gray)"/>
+          <rect x="786" y="256" width="60" height="20" rx="10" fill="#FFFFFF" stroke="#D1D5DB"/>
+          <text x="816" y="270" text-anchor="middle" font-size="10" class="t-sec">设置 Tab</text>
+
+          <!-- device-panel -> wifi-config -->
+          <path d="M 776 560 C 818 560, 818 600, 856 600" fill="none" stroke="#64748B" stroke-width="1.8" marker-end="url(#arrow-gray)"/>
+          <rect x="786" y="566" width="60" height="20" rx="10" fill="#FFFFFF" stroke="#D1D5DB"/>
+          <text x="816" y="580" text-anchor="middle" font-size="10" class="t-sec">配网设置</text>
+
+          <!-- =============================================================== -->
+          <!-- Connected SVG Page Nodes (6 Nodes) -->
+          <!-- =============================================================== -->
+
+          <!-- Node 1: auth/login.svg -->
+          <g transform="translate(56, 280)">
+            <rect x="0" y="0" width="176" height="220" rx="10" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1.2"/>
+            <rect x="1" y="1" width="174" height="32" rx="9" fill="#F7F8FA"/>
+            <line x1="0" y1="33" x2="176" y2="33" stroke="#E5E7EB"/>
+            <text x="10" y="21" font-size="11" class="t-dark w-600 mono">auth/login.svg</text>
+            <!-- Wireframe -->
+            <circle cx="88" cy="72" r="14" fill="#EEF5FF"/>
+            <rect x="26" y="100" width="124" height="20" rx="5" fill="#F7F8FA" stroke="#E5E7EB"/>
+            <rect x="26" y="128" width="124" height="20" rx="5" fill="#F7F8FA" stroke="#E5E7EB"/>
+            <rect x="26" y="162" width="124" height="26" rx="6" fill="#007AFF"/>
+            <circle cx="176" cy="110" r="5" fill="#007AFF" stroke="#FFFFFF" stroke-width="1.5"/>
+          </g>
+
+          <!-- Node 2: main/home.svg (HIGHLIGHTED ENTRY) -->
+          <a href="#workspace-tree.svg" data-nav="workspace-tree.svg" class="svg-nav-link">
+            <g transform="translate(320, 280)">
+              <rect x="0" y="0" width="176" height="220" rx="10" fill="#FFFFFF" stroke="#007AFF" stroke-width="2"/>
+              <rect x="1" y="1" width="174" height="32" rx="9" fill="#EEF5FF"/>
+              <line x1="0" y1="33" x2="176" y2="33" stroke="#B3D7FF"/>
+              <text x="10" y="21" font-size="11" class="t-blue w-700 mono">main/home.svg</text>
+              <rect x="128" y="8" width="38" height="17" rx="4" fill="#007AFF"/>
+              <text x="147" y="20" text-anchor="middle" font-size="9" class="t-white w-600">入口页</text>
+              <!-- Wireframe -->
+              <rect x="18" y="48" width="140" height="38" rx="6" fill="#EEF5FF"/>
+              <text x="28" y="72" font-size="14" class="t-blue w-700">24°C</text>
+              <rect x="18" y="96" width="66" height="46" rx="6" fill="#F7F8FA" stroke="#E5E7EB"/>
+              <rect x="92" y="96" width="66" height="46" rx="6" fill="#F7F8FA" stroke="#E5E7EB"/>
+              <rect x="18" y="150" width="66" height="46" rx="6" fill="#F7F8FA" stroke="#E5E7EB"/>
+              <rect x="92" y="150" width="66" height="46" rx="6" fill="#ECFDF3"/>
+              <circle cx="0" cy="110" r="5" fill="#007AFF" stroke="#FFFFFF" stroke-width="1.5"/>
+              <circle cx="176" cy="60" r="5" fill="#007AFF" stroke="#FFFFFF" stroke-width="1.5"/>
+              <circle cx="176" cy="160" r="5" fill="#007AFF" stroke="#FFFFFF" stroke-width="1.5"/>
+            </g>
+          </a>
+
+          <!-- Node 3: main/room-detail.svg -->
+          <g transform="translate(600, 140)">
+            <rect x="0" y="0" width="176" height="220" rx="10" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1.2"/>
+            <rect x="1" y="1" width="174" height="32" rx="9" fill="#F7F8FA"/>
+            <line x1="0" y1="33" x2="176" y2="33" stroke="#E5E7EB"/>
+            <text x="10" y="21" font-size="11" class="t-dark w-600 mono">room-detail.svg</text>
+            <rect x="18" y="48" width="140" height="54" rx="6" fill="#F7F8FA"/>
+            <rect x="18" y="112" width="140" height="24" rx="5" fill="#EEF5FF"/>
+            <rect x="18" y="144" width="140" height="24" rx="5" fill="#F7F8FA"/>
+            <rect x="18" y="176" width="140" height="24" rx="5" fill="#F7F8FA"/>
+            <circle cx="0" cy="110" r="5" fill="#007AFF" stroke="#FFFFFF" stroke-width="1.5"/>
+            <circle cx="176" cy="110" r="5" fill="#64748B" stroke="#FFFFFF" stroke-width="1.5"/>
+          </g>
+
+          <!-- Node 4: main/device-panel.svg -->
+          <g transform="translate(600, 450)">
+            <rect x="0" y="0" width="176" height="220" rx="10" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1.2"/>
+            <rect x="1" y="1" width="174" height="32" rx="9" fill="#F7F8FA"/>
+            <line x1="0" y1="33" x2="176" y2="33" stroke="#E5E7EB"/>
+            <text x="10" y="21" font-size="11" class="t-dark w-600 mono">device-panel.svg</text>
+            <circle cx="88" cy="108" r="38" fill="none" stroke="#EEF5FF" stroke-width="10"/>
+            <path d="M88 70 A38 38 0 1 1 54 126" fill="none" stroke="#007AFF" stroke-width="10" stroke-linecap="round"/>
+            <text x="88" y="114" text-anchor="middle" font-size="16" class="t-dark w-700">25°</text>
+            <rect x="28" y="168" width="54" height="26" rx="13" fill="#007AFF"/>
+            <rect x="94" y="168" width="54" height="26" rx="13" fill="#F2F3F5"/>
+            <circle cx="0" cy="110" r="5" fill="#007AFF" stroke="#FFFFFF" stroke-width="1.5"/>
+            <circle cx="176" cy="110" r="5" fill="#64748B" stroke="#FFFFFF" stroke-width="1.5"/>
+          </g>
+
+          <!-- Node 5: settings/profile.svg -->
+          <g transform="translate(862, 190)">
+            <rect x="0" y="0" width="176" height="220" rx="10" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1.2"/>
+            <rect x="1" y="1" width="174" height="32" rx="9" fill="#F7F8FA"/>
+            <line x1="0" y1="33" x2="176" y2="33" stroke="#E5E7EB"/>
+            <text x="10" y="21" font-size="11" class="t-dark w-600 mono">settings/profile</text>
+            <circle cx="42" cy="74" r="18" fill="#EEF5FF"/>
+            <rect x="70" y="64" width="80" height="10" rx="3" fill="#E5E7EB"/>
+            <rect x="70" y="80" width="52" height="8" rx="3" fill="#F2F3F5"/>
+            <rect x="18" y="112" width="140" height="22" rx="5" fill="#F7F8FA"/>
+            <rect x="18" y="142" width="140" height="22" rx="5" fill="#F7F8FA"/>
+            <rect x="18" y="172" width="140" height="22" rx="5" fill="#F7F8FA"/>
+            <circle cx="0" cy="110" r="5" fill="#64748B" stroke="#FFFFFF" stroke-width="1.5"/>
+          </g>
+
+          <!-- Node 6: settings/wifi-config.svg -->
+          <g transform="translate(862, 490)">
+            <rect x="0" y="0" width="176" height="220" rx="10" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1.2"/>
+            <rect x="1" y="1" width="174" height="32" rx="9" fill="#F7F8FA"/>
+            <line x1="0" y1="33" x2="176" y2="33" stroke="#E5E7EB"/>
+            <text x="10" y="21" font-size="11" class="t-dark w-600 mono">wifi-config.svg</text>
+            <rect x="18" y="54" width="140" height="34" rx="6" fill="#ECFDF3"/>
+            <rect x="18" y="98" width="140" height="26" rx="5" fill="#F7F8FA"/>
+            <rect x="18" y="132" width="140" height="26" rx="5" fill="#F7F8FA"/>
+            <rect x="18" y="172" width="140" height="26" rx="6" fill="#007AFF"/>
+            <circle cx="0" cy="110" r="5" fill="#64748B" stroke="#FFFFFF" stroke-width="1.5"/>
+          </g>
+
+          <!-- =============================================================== -->
+          <!-- Right Dedicated Container: 孤立页面区 (x=1086..1408, y=116..864) -->
+          <!-- =============================================================== -->
+          <rect x="1086" y="116" width="322" height="748" rx="12" fill="#FFFDF7" stroke="#F59E0B" stroke-opacity="0.65" stroke-width="1.5" stroke-dasharray="6 4"/>
+          <circle cx="1112" cy="146" r="6" fill="#F59E0B"/>
+          <text x="1126" y="151" font-size="14" class="t-dark w-700">孤立页面 (2)</text>
+          <text x="1106" y="172" font-size="11" class="t-sec">无入链且无出链 · 未接入主流程</text>
+
+          <!-- Orphan Card 1 -->
+          <g transform="translate(1110, 196)">
+            <rect x="0" y="0" width="274" height="292" rx="10" fill="#FFFFFF" stroke="#FDE68A" stroke-width="1.2"/>
+            <rect x="1" y="1" width="272" height="34" rx="9" fill="#FFFBEB"/>
+            <text x="12" y="22" font-size="11" class="t-dark w-600 mono">drafts/promo-banner.svg</text>
+            <rect x="224" y="8" width="38" height="18" rx="4" fill="#F59E0B"/>
+            <text x="243" y="20" text-anchor="middle" font-size="10" class="t-white w-600">孤立</text>
+            <!-- Preview -->
+            <rect x="18" y="50" width="238" height="186" rx="8" fill="#F7F8FA" stroke="#E5E7EB"/>
+            <rect x="34" y="68" width="206" height="84" rx="8" fill="#EEF5FF"/>
+            <text x="137" y="114" text-anchor="middle" font-size="13" class="t-blue w-600">夏季新品智能温控活动</text>
+            <rect x="86" y="172" width="102" height="28" rx="14" fill="#007AFF"/>
+            <text x="137" y="190" text-anchor="middle" font-size="11" class="t-white">立即查看</text>
+            <!-- Footer -->
+            <text x="18" y="268" font-size="11" class="t-blue w-500">交互预览</text>
+            <text x="86" y="268" font-size="11" class="t-sec">复制路径</text>
+            <text x="256" y="268" text-anchor="end" font-size="11" class="t-muted mono">v1</text>
+          </g>
+
+          <!-- Orphan Card 2 -->
+          <g transform="translate(1110, 512)">
+            <rect x="0" y="0" width="274" height="292" rx="10" fill="#FFFFFF" stroke="#FDE68A" stroke-width="1.2"/>
+            <rect x="1" y="1" width="272" height="34" rx="9" fill="#FFFBEB"/>
+            <text x="12" y="22" font-size="11" class="t-dark w-600 mono">drafts/empty-state.svg</text>
+            <rect x="224" y="8" width="38" height="18" rx="4" fill="#F59E0B"/>
+            <text x="243" y="20" text-anchor="middle" font-size="10" class="t-white w-600">孤立</text>
+            <!-- Preview -->
+            <rect x="18" y="50" width="238" height="186" rx="8" fill="#F7F8FA" stroke="#E5E7EB"/>
+            <circle cx="137" cy="118" r="28" fill="#E5E7EB"/>
+            <text x="137" y="174" text-anchor="middle" font-size="12" class="t-sec">暂无绑定设备</text>
+            <rect x="92" y="192" width="90" height="26" rx="6" fill="#FFFFFF" stroke="#D1D5DB"/>
+            <text x="137" y="209" text-anchor="middle" font-size="11" class="t-dark">添加设备</text>
+            <!-- Footer -->
+            <text x="18" y="268" font-size="11" class="t-blue w-500">交互预览</text>
+            <text x="86" y="268" font-size="11" class="t-sec">复制路径</text>
+            <text x="256" y="268" text-anchor="end" font-size="11" class="t-muted mono">v1</text>
+          </g>
+
+          <!-- Bottom-Left Canvas Zoom & Hint -->
+          <rect x="32" y="838" width="166" height="34" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+          <text x="58" y="859" text-anchor="middle" font-size="12" class="t-dark mono">85%</text>
+          <text x="98" y="859" text-anchor="middle" font-size="14" class="t-sec">−</text>
+          <text x="128" y="859" text-anchor="middle" font-size="14" class="t-sec">+</text>
+          <text x="166" y="859" text-anchor="middle" font-size="11" class="t-blue mono">1:1</text>
+
+          <text x="214" y="859" font-size="12" class="t-muted">提示：点击任意页面节点（如 main/home.svg）即可进入交互预览</text>
+        </svg>`
+      },
+
+      // -----------------------------------------------------------------------
+      // SCREEN 4: workspace-gallery.svg — 工作台 · 独立查看视图 (全部 SVG 平铺)
+      // -----------------------------------------------------------------------
+      {
+        id: 'workspace-gallery.svg',
+        tabLabel: '4. 独立平铺',
+        title: '工作台 · 独立查看视图 (All SVGs Gallery)',
+        desc: '平铺展示当前端所有 SVG 文件，支持按目录/状态过滤、单页源码、复制与下载',
+        svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 900" width="1440" height="900">
+          ${SVG_COMMON_STYLE}
+          <rect x="0" y="0" width="1440" height="900" fill="#F5F6F8"/>
+
+          ${buildWorkspaceTopBar('gallery')}
+
+          <!-- Filter & Control Bar (y=52..104) -->
+          <rect x="0" y="52" width="1440" height="52" fill="#FFFFFF"/>
+          <line x1="0" y1="104" x2="1440" y2="104" stroke="#E5E7EB" stroke-width="1"/>
+
+          <rect x="28" y="64" width="76" height="28" rx="6" fill="#EEF5FF"/>
+          <text x="66" y="82" text-anchor="middle" font-size="12" class="t-blue w-600">全部 (14)</text>
+          <rect x="112" y="64" width="88" height="28" rx="6" fill="#F7F8FA"/>
+          <text x="156" y="82" text-anchor="middle" font-size="12" class="t-sec">有关联 (12)</text>
+          <rect x="208" y="64" width="76" height="28" rx="6" fill="#FFFBEB"/>
+          <text x="246" y="82" text-anchor="middle" font-size="12" class="t-amber w-500">孤立 (2)</text>
+
+          <rect x="304" y="64" width="124" height="28" rx="6" fill="#FFFFFF" stroke="#E5E7EB"/>
+          <text x="366" y="82" text-anchor="middle" font-size="12" class="t-dark">所有目录 ▾</text>
+
+          <!-- Right Controls -->
+          <rect x="964" y="64" width="210" height="28" rx="6" fill="#F7F8FA" stroke="#E5E7EB"/>
+          <text x="978" y="82" font-size="12" class="t-muted">🔍 按文件名过滤...</text>
+          <rect x="1186" y="64" width="96" height="28" rx="6" fill="#F2F3F5"/>
+          <text x="1204" y="82" text-anchor="middle" font-size="11" class="t-sec">大</text>
+          <rect x="1219" y="67" width="30" height="22" rx="4" fill="#FFFFFF"/>
+          <text x="1234" y="82" text-anchor="middle" font-size="11" class="t-blue w-600">中</text>
+          <text x="1264" y="82" text-anchor="middle" font-size="11" class="t-sec">小</text>
+          <rect x="1294" y="64" width="118" height="28" rx="6" fill="#FFFFFF" stroke="#E5E7EB"/>
+          <text x="1353" y="82" text-anchor="middle" font-size="12" class="t-dark">批量打包下载</text>
+
+          <!-- =============================================================== -->
+          <!-- 4-Column Responsive Grid (8 Cards) -->
+          <!-- =============================================================== -->
+          ${[
+            { path: 'auth/login.svg', badge: 'v2 · 关联 1', orphan: false, meta: '390×844 · 8.4 KB · 1小时前', type: 'login' },
+            { path: 'auth/verify.svg', badge: 'v1 · 关联 1', orphan: false, meta: '390×844 · 6.1 KB · 1小时前', type: 'verify' },
+            { path: 'main/home.svg', badge: 'v5 · 关联 5', orphan: false, meta: '390×844 · 14.2 KB · 2分钟前', type: 'home' },
+            { path: 'main/room-detail.svg', badge: 'v3 · 关联 3', orphan: false, meta: '390×844 · 11.8 KB · 5分钟前', type: 'room' },
+            { path: 'main/device-panel.svg', badge: 'v2 · 关联 2', orphan: false, meta: '390×844 · 10.5 KB · 18分钟前', type: 'device' },
+            { path: 'settings/profile.svg', badge: 'v2 · 关联 2', orphan: false, meta: '390×844 · 9.2 KB · 42分钟前', type: 'profile' },
+            { path: 'drafts/promo-banner.svg', badge: '孤立', orphan: true, meta: '390×844 · 7.9 KB · 3小时前', type: 'promo' },
+            { path: 'drafts/empty-state.svg', badge: '孤立', orphan: true, meta: '390×844 · 5.4 KB · 3小时前', type: 'empty' }
+          ].map((item, idx) => {
+            const col = idx % 4;
+            const row = Math.floor(idx / 4);
+            const cx = 28 + col * 350;
+            const cy = 124 + row * 378;
+            let mini = '';
+            if (item.type === 'home') {
+              mini = `<rect x="114" y="20" width="106" height="196" rx="14" fill="#FFFFFF" stroke="#007AFF" stroke-width="1.4"/>
+                      <rect x="124" y="38" width="86" height="36" rx="6" fill="#EEF5FF"/>
+                      <text x="134" y="61" font-size="13" class="t-blue w-700">24°C</text>
+                      <rect x="124" y="82" width="40" height="44" rx="5" fill="#F7F8FA" stroke="#E5E7EB"/>
+                      <rect x="170" y="82" width="40" height="44" rx="5" fill="#F7F8FA" stroke="#E5E7EB"/>
+                      <rect x="124" y="134" width="40" height="44" rx="5" fill="#F7F8FA" stroke="#E5E7EB"/>
+                      <rect x="170" y="134" width="40" height="44" rx="5" fill="#ECFDF3"/>`;
+            } else if (item.type === 'device') {
+              mini = `<rect x="114" y="20" width="106" height="196" rx="14" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1.2"/>
+                      <circle cx="167" cy="102" r="30" fill="none" stroke="#EEF5FF" stroke-width="9"/>
+                      <path d="M167 72 A30 30 0 1 1 139 114" fill="none" stroke="#007AFF" stroke-width="9"/>
+                      <text x="167" y="107" text-anchor="middle" font-size="13" class="t-dark w-700">25°</text>
+                      <rect x="130" y="160" width="74" height="24" rx="12" fill="#007AFF"/>`;
+            } else if (item.type === 'promo') {
+              mini = `<rect x="114" y="20" width="106" height="196" rx="14" fill="#FFFFFF" stroke="#F59E0B" stroke-width="1.2"/>
+                      <rect x="124" y="40" width="86" height="86" rx="8" fill="#FFFBEB"/>
+                      <rect x="136" y="146" width="62" height="22" rx="11" fill="#F59E0B"/>`;
+            } else {
+              mini = `<rect x="114" y="20" width="106" height="196" rx="14" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1.2"/>
+                      <rect x="126" y="42" width="82" height="22" rx="4" fill="#EEF5FF"/>
+                      <rect x="126" y="74" width="82" height="18" rx="4" fill="#F7F8FA"/>
+                      <rect x="126" y="100" width="82" height="18" rx="4" fill="#F7F8FA"/>
+                      <rect x="126" y="126" width="82" height="18" rx="4" fill="#F7F8FA"/>
+                      <rect x="126" y="164" width="82" height="24" rx="6" fill="#007AFF"/>`;
+            }
+            return `
+              <g transform="translate(${cx}, ${cy})">
+                <rect x="0" y="0" width="334" height="358" rx="10" fill="#FFFFFF" stroke="${item.orphan ? '#FDE68A' : '#E5E7EB'}" stroke-width="1"/>
+                <rect x="1" y="1" width="332" height="236" rx="9" fill="#F7F8FA"/>
+                <line x1="0" y1="237" x2="334" y2="237" stroke="#E5E7EB"/>
+                ${mini}
+
+                <!-- Info Row -->
+                <text x="14" y="264" font-size="13" class="t-dark w-600 mono">${item.path}</text>
+                <rect x="${item.orphan ? '278' : '240'}" y="248" width="${item.orphan ? '42' : '80'}" height="20" rx="5" fill="${item.orphan ? '#FFFBEB' : '#EEF5FF'}"/>
+                <text x="${item.orphan ? '299' : '280'}" y="262" text-anchor="middle" font-size="10" class="${item.orphan ? 't-amber' : 't-blue'} w-600">${item.badge}</text>
+                <text x="14" y="286" font-size="11" class="t-muted mono">${item.meta}</text>
+
+                <!-- Action Strip -->
+                <line x1="0" y1="306" x2="334" y2="306" stroke="#F2F3F5"/>
+                <a href="#workspace-tree.svg" data-nav="workspace-tree.svg" class="svg-nav-link">
+                  <rect x="12" y="316" width="76" height="28" rx="6" fill="#EEF5FF"/>
+                  <text x="50" y="334" text-anchor="middle" font-size="11" class="t-blue w-600">交互预览</text>
+                </a>
+                <a href="#editor-history.svg" data-nav="editor-history.svg" class="svg-nav-link">
+                  <rect x="96" y="316" width="54" height="28" rx="6" fill="#F7F8FA"/>
+                  <text x="123" y="334" text-anchor="middle" font-size="11" class="t-dark">源码</text>
+                </a>
+                <text x="234" y="334" text-anchor="middle" font-size="11" class="t-sec">复制</text>
+                <text x="294" y="334" text-anchor="middle" font-size="11" class="t-sec">下载</text>
+              </g>
+            `;
+          }).join('')}
+        </svg>`
+      },
+
+      // -----------------------------------------------------------------------
+      // SCREEN 5: editor-history.svg — 源码分屏编辑 (CodeMirror 6) 与历史版本回滚
+      // -----------------------------------------------------------------------
+      {
+        id: 'editor-history.svg',
+        tabLabel: '5. 源码与版本',
+        title: '源码分屏编辑与历史版本回滚 (CodeMirror 6 + History)',
+        desc: 'XML 实时语法高亮与校验、安全沙箱防 XSS、分屏实时渲染预览与无损历史版本回滚',
+        svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 900" width="1440" height="900">
+          ${SVG_COMMON_STYLE}
+          <defs>
+            <pattern id="dot-grid-ed" width="20" height="20" patternUnits="userSpaceOnUse">
+              <circle cx="2" cy="2" r="1" fill="#D5DAE3"/>
+            </pattern>
+          </defs>
+
+          <rect x="0" y="0" width="1440" height="900" fill="#F5F6F8"/>
+          <rect x="560" y="52" width="560" height="848" fill="url(#dot-grid-ed)"/>
+
+          <!-- Top Editor Bar (52px) -->
+          <rect x="0" y="0" width="1440" height="52" fill="#FFFFFF"/>
+          <line x1="0" y1="52" x2="1440" y2="52" stroke="#E5E7EB" stroke-width="1"/>
+
+          <a href="#workspace-tree.svg" data-nav="workspace-tree.svg" class="svg-nav-link">
+            <rect x="16" y="11" width="92" height="30" rx="6" fill="#F7F8FA" stroke="#E5E7EB"/>
+            <text x="62" y="30" text-anchor="middle" font-size="12" class="t-dark w-500">← 返回预览</text>
+          </a>
+          <line x1="120" y1="16" x2="120" y2="36" stroke="#E5E7EB"/>
+          <text x="134" y="31" font-size="13" class="t-dark w-600 mono">mobile / main / home.svg</text>
+
+          <rect x="332" y="13" width="114" height="26" rx="13" fill="#ECFDF3" stroke="#BBF7D0"/>
+          <text x="389" y="30" text-anchor="middle" font-size="11" class="t-green w-600">✓ XML 校验通过</text>
+
+          <rect x="456" y="13" width="152" height="26" rx="13" fill="#F7F8FA" stroke="#E5E7EB"/>
+          <text x="532" y="30" text-anchor="middle" font-size="11" class="t-sec">🛡 沙箱: 已禁 &lt;script&gt;</text>
+
+          <!-- Right Editor Actions -->
+          <rect x="1032" y="11" width="96" height="30" rx="6" fill="#FFFFFF" stroke="#E5E7EB"/>
+          <text x="1080" y="30" text-anchor="middle" font-size="12" class="t-dark">格式化 XML</text>
+          <rect x="1138" y="11" width="112" height="30" rx="6" fill="#FFFFFF" stroke="#E5E7EB"/>
+          <text x="1194" y="30" text-anchor="middle" font-size="12" class="t-dark">Diff 对比模式</text>
+          <rect x="1260" y="11" width="160" height="30" rx="6" fill="#007AFF"/>
+          <text x="1340" y="30" text-anchor="middle" font-size="12" class="t-white w-500">保存为新版本 (v6)</text>
+
+          <!-- =============================================================== -->
+          <!-- Left Pane: CodeMirror 6 Light Editor (x=0..560, y=52..900) -->
+          <!-- =============================================================== -->
+          <rect x="0" y="52" width="560" height="848" fill="#FFFFFF"/>
+          <line x1="560" y1="52" x2="560" y2="900" stroke="#E5E7EB"/>
+
+          <!-- Editor Sub-Header -->
+          <rect x="0" y="52" width="560" height="34" fill="#F7F8FA"/>
+          <line x1="0" y1="86" x2="560" y2="86" stroke="#E5E7EB"/>
+          <text x="16" y="73" font-size="11" class="t-sec w-600">SVG 源码编辑器 (CodeMirror 6)</text>
+          <text x="544" y="73" text-anchor="end" font-size="11" class="t-muted mono">UTF-8 · 184 行</text>
+
+          <!-- Line Number Gutter -->
+          <rect x="0" y="86" width="44" height="780" fill="#FAFAFB"/>
+          <line x1="44" y1="86" x2="44" y2="866" stroke="#EEF0F3"/>
+
+          <!-- Active Line Highlight (Lines 14-19) -->
+          <rect x="44" y="396" width="516" height="144" fill="#EEF5FF" fill-opacity="0.6"/>
+          <rect x="44" y="396" width="3" height="144" fill="#007AFF"/>
+
+          <!-- Code Lines -->
+          <g class="mono" font-size="12">
+            ${[
+              [1,  '<tspan fill="#0550AE">&lt;svg</tspan> <tspan fill="#953800">xmlns</tspan>=<tspan fill="#0A3069">"http://www.w3.org/2000/svg"</tspan>'],
+              [2,  '     <tspan fill="#953800">viewBox</tspan>=<tspan fill="#0A3069">"0 0 390 844"</tspan> <tspan fill="#953800">width</tspan>=<tspan fill="#0A3069">"390"</tspan> <tspan fill="#953800">height</tspan>=<tspan fill="#0A3069">"844"</tspan><tspan fill="#0550AE">&gt;</tspan>'],
+              [3,  '  <tspan fill="#6E7781">&lt;!-- 智联家居移动版首页 · 纯自包含 SVG --&gt;</tspan>'],
+              [4,  '  <tspan fill="#0550AE">&lt;rect</tspan> <tspan fill="#953800">width</tspan>=<tspan fill="#0A3069">"390"</tspan> <tspan fill="#953800">height</tspan>=<tspan fill="#0A3069">"844"</tspan> <tspan fill="#953800">fill</tspan>=<tspan fill="#0A3069">"#F7F8FA"</tspan><tspan fill="#0550AE">/&gt;</tspan>'],
+              [5,  '  <tspan fill="#0550AE">&lt;text</tspan> <tspan fill="#953800">x</tspan>=<tspan fill="#0A3069">"24"</tspan> <tspan fill="#953800">y</tspan>=<tspan fill="#0A3069">"68"</tspan> <tspan fill="#953800">font-size</tspan>=<tspan fill="#0A3069">"18"</tspan><tspan fill="#0550AE">&gt;</tspan>我的家 · 客厅<tspan fill="#0550AE">&lt;/text&gt;</tspan>'],
+              [6,  ''],
+              [7,  '  <tspan fill="#6E7781">&lt;!-- 室内温度卡片 (当前正在编辑) --&gt;</tspan>'],
+              [8,  '  <tspan fill="#0550AE">&lt;g</tspan> <tspan fill="#953800">id</tspan>=<tspan fill="#0A3069">"temp-card"</tspan><tspan fill="#0550AE">&gt;</tspan>'],
+              [9,  '    <tspan fill="#0550AE">&lt;rect</tspan> <tspan fill="#953800">x</tspan>=<tspan fill="#0A3069">"24"</tspan> <tspan fill="#953800">y</tspan>=<tspan fill="#0A3069">"102"</tspan> <tspan fill="#953800">width</tspan>=<tspan fill="#0A3069">"342"</tspan> <tspan fill="#953800">height</tspan>=<tspan fill="#0A3069">"96"</tspan>'],
+              [10, '          <tspan fill="#953800">rx</tspan>=<tspan fill="#0A3069">"14"</tspan> <tspan fill="#953800">fill</tspan>=<tspan fill="#0A3069">"#FFFFFF"</tspan> <tspan fill="#953800">stroke</tspan>=<tspan fill="#0A3069">"#E5E7EB"</tspan><tspan fill="#0550AE">/&gt;</tspan>'],
+              [11, '    <tspan fill="#0550AE">&lt;text</tspan> <tspan fill="#953800">x</tspan>=<tspan fill="#0A3069">"42"</tspan> <tspan fill="#953800">y</tspan>=<tspan fill="#0A3069">"148"</tspan> <tspan fill="#953800">font-size</tspan>=<tspan fill="#0A3069">"34"</tspan><tspan fill="#0550AE">&gt;</tspan>24°C<tspan fill="#0550AE">&lt;/text&gt;</tspan>'],
+              [12, '  <tspan fill="#0550AE">&lt;/g&gt;</tspan>'],
+              [13, ''],
+              [14, '  <tspan fill="#6E7781">&lt;!-- 标准相对路径跳链：点击跳转至房间详情 --&gt;</tspan>'],
+              [15, '  <tspan fill="#0550AE">&lt;a</tspan> <tspan fill="#953800">href</tspan>=<tspan fill="#0A3069">"./room-detail.svg"</tspan><tspan fill="#0550AE">&gt;</tspan>'],
+              [16, '    <tspan fill="#0550AE">&lt;g</tspan> <tspan fill="#953800">cursor</tspan>=<tspan fill="#0A3069">"pointer"</tspan><tspan fill="#0550AE">&gt;</tspan>'],
+              [17, '      <tspan fill="#0550AE">&lt;rect</tspan> <tspan fill="#953800">x</tspan>=<tspan fill="#0A3069">"24"</tspan> <tspan fill="#953800">y</tspan>=<tspan fill="#0A3069">"308"</tspan> <tspan fill="#953800">width</tspan>=<tspan fill="#0A3069">"162"</tspan> <tspan fill="#953800">height</tspan>=<tspan fill="#0A3069">"118"</tspan> <tspan fill="#953800">rx</tspan>=<tspan fill="#0A3069">"14"</tspan><tspan fill="#0550AE">/&gt;</tspan>'],
+              [18, '      <tspan fill="#0550AE">&lt;text</tspan> <tspan fill="#953800">x</tspan>=<tspan fill="#0A3069">"36"</tspan> <tspan fill="#953800">y</tspan>=<tspan fill="#0A3069">"376"</tspan><tspan fill="#0550AE">&gt;</tspan>客厅空调 25°C<tspan fill="#0550AE">&lt;/text&gt;</tspan>'],
+              [19, '    <tspan fill="#0550AE">&lt;/g&gt;</tspan>'],
+              [20, '  <tspan fill="#0550AE">&lt;/a&gt;</tspan>'],
+              [21, ''],
+              [22, '  <tspan fill="#6E7781">&lt;!-- 底部 TabBar 导航 --&gt;</tspan>'],
+              [23, '  <tspan fill="#0550AE">&lt;a</tspan> <tspan fill="#953800">href</tspan>=<tspan fill="#0A3069">"../settings/profile.svg"</tspan><tspan fill="#0550AE">&gt;</tspan>'],
+              [24, '    <tspan fill="#0550AE">&lt;text</tspan> <tspan fill="#953800">x</tspan>=<tspan fill="#0A3069">"330"</tspan> <tspan fill="#953800">y</tspan>=<tspan fill="#0A3069">"824"</tspan><tspan fill="#0550AE">&gt;</tspan>我的<tspan fill="#0550AE">&lt;/text&gt;</tspan>'],
+              [25, '  <tspan fill="#0550AE">&lt;/a&gt;</tspan>'],
+              [26, '<tspan fill="#0550AE">&lt;/svg&gt;</tspan>']
+            ].map(([ln, code], i) => `
+              <text x="34" y="${110 + i * 24}" text-anchor="end" font-size="11" fill="#9CA3AF">${ln}</text>
+              <text x="56" y="${110 + i * 24}" fill="#1F2329">${code}</text>
+            `).join('')}
+          </g>
+
+          <!-- Editor Bottom Status Bar -->
+          <rect x="0" y="866" width="560" height="34" fill="#F7F8FA"/>
+          <line x1="0" y1="866" x2="560" y2="866" stroke="#E5E7EB"/>
+          <text x="16" y="887" font-size="11" class="t-sec mono">Ln 18, Col 34 · 实时预览已开启 · 检测到 3 个有效跳链</text>
+
+          <!-- =============================================================== -->
+          <!-- Center Pane: Real-Time Live Preview (x=560..1120) -->
+          <!-- =============================================================== -->
+          <rect x="580" y="68" width="520" height="38" rx="9" fill="#FFFFFF" stroke="#E5E7EB"/>
+          <text x="596" y="91" font-size="12" class="t-dark w-600">实时渲染预览</text>
+          <text x="706" y="91" font-size="11" class="t-muted mono">100%</text>
+          <rect x="920" y="74" width="80" height="26" rx="6" fill="#F7F8FA"/>
+          <text x="960" y="91" text-anchor="middle" font-size="11" class="t-dark">复制源码</text>
+          <rect x="1008" y="74" width="80" height="26" rx="6" fill="#F7F8FA"/>
+          <text x="1048" y="91" text-anchor="middle" font-size="11" class="t-dark">↓ 下载</text>
+
+          <!-- Centered Mobile Preview with #temp-card highlighted -->
+          ${buildHomePhoneMockup(675, 134, 1, false, true)}
+
+          <!-- =============================================================== -->
+          <!-- Right Pane: Version History & Rollback (x=1120..1440) -->
+          <!-- =============================================================== -->
+          <rect x="1120" y="52" width="320" height="848" fill="#FFFFFF"/>
+          <line x1="1120" y1="52" x2="1120" y2="900" stroke="#E5E7EB"/>
+
+          <text x="1140" y="84" font-size="14" class="t-dark w-700">历史版本快照 (5)</text>
+          <text x="1140" y="104" font-size="11" class="t-muted">集中存储于 data/history · 物理目录保持纯净</text>
+          <line x1="1120" y1="118" x2="1440" y2="118" stroke="#E5E7EB"/>
+
+          <!-- Version Timeline Cards -->
+          ${[
+            { v: 'v5', current: true, src: 'MCP patch_svg', time: '14:22:08', msg: '优化温度卡片圆角并添加房间跳转' },
+            { v: 'v4', current: false, src: '前端手动编辑', time: '14:15:31', msg: '微调顶部标题字号为 18px' },
+            { v: 'v3', current: false, src: 'MCP write_svg', time: '13:58:10', msg: '新增底部 TabBar 导航栏' },
+            { v: 'v2', current: false, src: 'MCP patch_svg', time: '13:40:02', msg: '调整设备控制网格为双列布局' },
+            { v: 'v1', current: false, src: 'MCP write_svg', time: '13:25:44', msg: '初始化移动版首页结构' }
+          ].map((ver, i) => {
+            const vy = 136 + i * 124;
+            return `
+              <g transform="translate(1136, ${vy})">
+                <rect x="0" y="0" width="288" height="110" rx="8" fill="${ver.current ? '#EEF5FF' : '#FFFFFF'}" stroke="${ver.current ? '#B3D7FF' : '#E5E7EB'}" stroke-width="1"/>
+                <rect x="12" y="12" width="30" height="20" rx="4" fill="${ver.current ? '#007AFF' : '#F2F3F5'}"/>
+                <text x="27" y="26" text-anchor="middle" font-size="11" class="${ver.current ? 't-white' : 't-dark'} mono w-600">${ver.v}</text>
+                <text x="50" y="26" font-size="12" class="t-dark w-600">${ver.src}</text>
+                <text x="276" y="26" text-anchor="end" font-size="11" class="t-muted mono">${ver.time}</text>
+                <text x="12" y="54" font-size="12" class="t-sec">${ver.msg}</text>
+                ${ver.current
+                  ? `<rect x="12" y="72" width="66" height="24" rx="5" fill="#FFFFFF" stroke="#B3D7FF"/><text x="45" y="88" text-anchor="middle" font-size="11" class="t-blue w-600">当前版本</text>`
+                  : `<rect x="12" y="72" width="56" height="24" rx="5" fill="#F7F8FA" stroke="#E5E7EB"/><text x="40" y="88" text-anchor="middle" font-size="11" class="t-dark">Diff</text>
+                     <rect x="76" y="72" width="84" height="24" rx="5" fill="#FFFFFF" stroke="#E5E7EB"/><text x="118" y="88" text-anchor="middle" font-size="11" class="t-blue w-500">回滚到此版</text>`
+                }
+              </g>
+            `;
+          }).join('')}
+
+          <!-- Bottom Info Box -->
+          <rect x="1136" y="772" width="288" height="96" rx="8" fill="#F7F8FA" stroke="#E5E7EB"/>
+          <text x="1150" y="796" font-size="12" class="t-dark w-600">无损回滚说明</text>
+          <text x="1150" y="818" font-size="11" class="t-sec">回滚操作将基于历史快照生成全新版</text>
+          <text x="1150" y="836" font-size="11" class="t-sec">本号 (v6)，完整保留所有中间修改记</text>
+          <text x="1150" y="854" font-size="11" class="t-sec">录，不会覆盖任何历史快照。</text>
+        </svg>`
+      },
+
+      // -----------------------------------------------------------------------
+      // SCREEN 6: mcp-logs.svg — MCP 调用日志与结构化数据审计台
+      // -----------------------------------------------------------------------
+      {
+        id: 'mcp-logs.svg',
+        tabLabel: '6. MCP 日志',
+        title: 'MCP 调用日志与结构化数据审计台 (MCP Inspector)',
+        desc: '实时追踪 MCP 调用、XML 错误拦截记录、格式化 JSON 检视与超长 SVG 字段折叠',
+        svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 900" width="1440" height="900">
+          ${SVG_COMMON_STYLE}
+          <rect x="0" y="0" width="1440" height="900" fill="#F5F6F8"/>
+
+          <!-- Top Header (52px) -->
+          <rect x="0" y="0" width="1440" height="52" fill="#FFFFFF"/>
+          <line x1="0" y1="52" x2="1440" y2="52" stroke="#E5E7EB"/>
+
+          <a href="#projects.svg" data-nav="projects.svg" class="svg-nav-link">
+            <rect x="16" y="11" width="92" height="30" rx="6" fill="#F7F8FA" stroke="#E5E7EB"/>
+            <text x="62" y="30" text-anchor="middle" font-size="12" class="t-dark w-500">← 返回项目</text>
+          </a>
+          <line x1="120" y1="16" x2="120" y2="36" stroke="#E5E7EB"/>
+          <text x="134" y="31" font-size="15" class="t-dark w-700">MCP 调用日志审计台</text>
+
+          <rect x="296" y="14" width="106" height="24" rx="12" fill="#ECFDF3" stroke="#BBF7D0"/>
+          <circle cx="310" cy="26" r="3.5" fill="#07C160"/>
+          <text x="356" y="30" text-anchor="middle" font-size="11" class="t-green w-600">实时监听中</text>
+
+          <!-- Right Endpoint Pills & Actions -->
+          <rect x="876" y="13" width="318" height="26" rx="6" fill="#F7F8FA" stroke="#E5E7EB"/>
+          <text x="1035" y="30" text-anchor="middle" font-size="11" class="t-sec mono">LAN: /mcp/gui  ·  公网: /mcp/gui/{token}</text>
+          <rect x="1206" y="11" width="84" height="30" rx="6" fill="#FFFFFF" stroke="#E5E7EB"/>
+          <text x="1248" y="30" text-anchor="middle" font-size="12" class="t-sec">清空筛选</text>
+          <rect x="1300" y="11" width="120" height="30" rx="6" fill="#FFFFFF" stroke="#E5E7EB"/>
+          <text x="1360" y="30" text-anchor="middle" font-size="12" class="t-dark">导出日志 JSON</text>
+
+          <!-- Filter Bar (y=52..104) -->
+          <rect x="0" y="52" width="1440" height="52" fill="#FFFFFF"/>
+          <line x1="0" y1="104" x2="1440" y2="104" stroke="#E5E7EB"/>
+
+          <rect x="20" y="64" width="176" height="28" rx="6" fill="#F7F8FA" stroke="#E5E7EB"/>
+          <text x="32" y="82" font-size="12" class="t-dark">项目: 智联家居控制端 ▾</text>
+          <rect x="208" y="64" width="166" height="28" rx="6" fill="#F7F8FA" stroke="#E5E7EB"/>
+          <text x="220" y="82" font-size="12" class="t-dark">工具: 全部 MCP Tools ▾</text>
+          <rect x="386" y="64" width="110" height="28" rx="6" fill="#F7F8FA" stroke="#E5E7EB"/>
+          <text x="398" y="82" font-size="12" class="t-dark">状态: 全部 ▾</text>
+          <rect x="508" y="64" width="174" height="28" rx="6" fill="#F7F8FA" stroke="#E5E7EB"/>
+          <text x="520" y="82" font-size="12" class="t-dark">来源: 全部 (LAN/Token) ▾</text>
+
+          <rect x="1140" y="64" width="280" height="28" rx="6" fill="#F7F8FA" stroke="#E5E7EB"/>
+          <text x="1154" y="82" font-size="12" class="t-muted">🔍 搜索 call_id、路径或参数...</text>
+
+          <!-- =============================================================== -->
+          <!-- Left Calls Table (x=0..650, y=104..900) -->
+          <!-- =============================================================== -->
+          <rect x="0" y="104" width="650" height="796" fill="#FFFFFF"/>
+          <line x1="650" y1="104" x2="650" y2="900" stroke="#E5E7EB"/>
+
+          <!-- Table Header -->
+          <rect x="0" y="104" width="650" height="36" fill="#F7F8FA"/>
+          <line x1="0" y1="140" x2="650" y2="140" stroke="#E5E7EB"/>
+          <g font-size="11" class="t-sec w-600">
+            <text x="18" y="126">时间</text>
+            <text x="104" y="126">MCP 工具</text>
+            <text x="234" y="126">目标路径 / 来源</text>
+            <text x="498" y="126">状态</text>
+            <text x="630" y="126" text-anchor="end">耗时</text>
+          </g>
+
+          <!-- 8 Table Rows -->
+          ${[
+            { time: '14:22:08', tool: 'patch_svg', path: 'mobile/main/home.svg · LAN', st: '✓ 成功', stColor: '#07C160', stBg: '#ECFDF3', ms: '42ms', sel: true },
+            { time: '14:19:52', tool: 'write_svg', path: 'mobile/main/room-detail.svg · Token', st: '✓ 成功', stColor: '#07C160', stBg: '#ECFDF3', ms: '68ms', sel: false },
+            { time: '14:19:45', tool: 'write_svg', path: 'mobile/main/room-detail.svg · Token', st: '✗ XML拦截', stColor: '#EF4444', stBg: '#FEF2F2', ms: '12ms', sel: false },
+            { time: '14:12:03', tool: 'delete_svg', path: 'mobile/drafts/old-nav.svg · LAN', st: '✓ 软删除', stColor: '#D97706', stBg: '#FFFBEB', ms: '18ms', sel: false },
+            { time: '14:05:19', tool: 'get_structure', path: 'smart-home · LAN', st: '✓ 成功', stColor: '#07C160', stBg: '#ECFDF3', ms: '9ms', sel: false },
+            { time: '13:58:10', tool: 'write_svg', path: 'mobile/main/home.svg · LAN', st: '✓ 成功', stColor: '#07C160', stBg: '#ECFDF3', ms: '74ms', sel: false },
+            { time: '13:51:02', tool: 'rename_svg', path: 'pc/dashboard.svg · Token', st: '✓ 成功', stColor: '#07C160', stBg: '#ECFDF3', ms: '21ms', sel: false },
+            { time: '13:44:30', tool: 'create_project', path: 'smart-home · LAN', st: '✓ 成功', stColor: '#07C160', stBg: '#ECFDF3', ms: '35ms', sel: false }
+          ].map((r, i) => {
+            const ry = 140 + i * 62;
+            return `
+              <g transform="translate(0, ${ry})">
+                <rect x="0" y="0" width="650" height="62" fill="${r.sel ? '#EEF5FF' : '#FFFFFF'}"/>
+                ${r.sel ? '<rect x="0" y="0" width="3" height="62" fill="#007AFF"/>' : ''}
+                <line x1="0" y1="62" x2="650" y2="62" stroke="#F2F3F5"/>
+                <text x="18" y="35" font-size="12" class="t-sec mono">${r.time}</text>
+                <rect x="100" y="20" width="116" height="22" rx="5" fill="${r.sel ? '#FFFFFF' : '#F2F3F5'}"/>
+                <text x="158" y="35" text-anchor="middle" font-size="11" class="${r.sel ? 't-blue' : 't-dark'} mono w-600">${r.tool}</text>
+                <text x="234" y="35" font-size="11" class="t-dark mono">${r.path}</text>
+                <rect x="492" y="20" width="76" height="22" rx="11" fill="${r.stBg}"/>
+                <text x="530" y="35" text-anchor="middle" font-size="10" fill="${r.stColor}" class="w-600">${r.st}</text>
+                <text x="630" y="35" text-anchor="end" font-size="11" class="t-muted mono">${r.ms}</text>
+              </g>
+            `;
+          }).join('')}
+
+          <!-- Bottom Pagination Bar -->
+          <rect x="0" y="852" width="650" height="48" fill="#FAFAFB"/>
+          <line x1="0" y1="852" x2="650" y2="852" stroke="#E5E7EB"/>
+          <text x="18" y="880" font-size="11" class="t-sec">共 142 条调用记录 · SQLite (node:sqlite) · 第 1 / 18 页</text>
+          <rect x="520" y="863" width="52" height="26" rx="5" fill="#FFFFFF" stroke="#E5E7EB"/>
+          <text x="546" y="880" text-anchor="middle" font-size="11" class="t-muted">上一页</text>
+          <rect x="580" y="863" width="52" height="26" rx="5" fill="#FFFFFF" stroke="#E5E7EB"/>
+          <text x="606" y="880" text-anchor="middle" font-size="11" class="t-dark">下一页</text>
+
+          <!-- =============================================================== -->
+          <!-- Right Structured JSON Inspector (x=650..1440, y=104..900) -->
+          <!-- =============================================================== -->
+          <g transform="translate(674, 124)">
+            <!-- Detail Card -->
+            <rect x="0" y="0" width="742" height="752" rx="10" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+
+            <!-- Detail Header -->
+            <rect x="20" y="18" width="84" height="26" rx="6" fill="#EEF5FF"/>
+            <text x="62" y="35" text-anchor="middle" font-size="12" class="t-blue mono w-600">patch_svg</text>
+            <text x="116" y="35" font-size="12" class="t-dark mono w-600">req_9a82f1c4</text>
+            <text x="220" y="35" font-size="12" class="t-muted mono">2026-12-09 14:22:08 · 42ms</text>
+
+            <rect x="466" y="16" width="86" height="30" rx="6" fill="#FFFFFF" stroke="#E5E7EB"/>
+            <text x="509" y="35" text-anchor="middle" font-size="11" class="t-dark">复制 JSON</text>
+
+            <a href="#editor-history.svg" data-nav="editor-history.svg" class="svg-nav-link">
+              <rect x="562" y="16" width="160" height="30" rx="6" fill="#007AFF"/>
+              <text x="642" y="35" text-anchor="middle" font-size="11" class="t-white w-500">跳转到对应版本 v5 →</text>
+            </a>
+
+            <!-- Metadata Strip -->
+            <rect x="20" y="60" width="702" height="36" rx="7" fill="#F7F8FA" stroke="#E5E7EB"/>
+            <text x="34" y="82" font-size="11" class="t-sec">来源 IP: <tspan class="t-dark mono">127.0.0.1 (LAN 免鉴权)</tspan></text>
+            <text x="310" y="82" font-size="11" class="t-sec">协议: <tspan class="t-dark mono">Streamable HTTP</tspan></text>
+            <text x="544" y="82" font-size="11" class="t-sec">XML 校验: <tspan class="t-green w-600">✓ 通过</tspan></text>
+
+            <!-- Section 1: Request Parameters -->
+            <text x="20" y="128" font-size="12" class="t-dark w-700">Request Parameters (格式化入参)</text>
+            <rect x="20" y="140" width="702" height="292" rx="8" fill="#FAFAFB" stroke="#E5E7EB"/>
+            <g class="mono" font-size="12">
+              <text x="36" y="168" fill="#1F2329">{</text>
+              <text x="52" y="192"><tspan fill="#0550AE">"projectId"</tspan>: <tspan fill="#0A3069">"smart-home"</tspan>,</text>
+              <text x="52" y="216"><tspan fill="#0550AE">"platform"</tspan>: <tspan fill="#0A3069">"mobile"</tspan>,</text>
+              <text x="52" y="240"><tspan fill="#0550AE">"path"</tspan>: <tspan fill="#0A3069">"main/home.svg"</tspan>,</text>
+              <text x="52" y="264"><tspan fill="#0550AE">"summary"</tspan>: <tspan fill="#0A3069">"优化温度卡片圆角并添加房间跳转"</tspan>,</text>
+              <text x="52" y="288"><tspan fill="#0550AE">"operations"</tspan>: [</text>
+              <text x="68" y="312">{</text>
+              <text x="84" y="336"><tspan fill="#0550AE">"type"</tspan>: <tspan fill="#0A3069">"replace_node"</tspan>,  <tspan fill="#0550AE">"selector"</tspan>: <tspan fill="#0A3069">"#temp-card"</tspan>,</text>
+              <text x="84" y="366"><tspan fill="#0550AE">"svgContent"</tspan>:</text>
+              <!-- Collapsed Large Field Pill Widget -->
+              <rect x="184" y="348" width="388" height="26" rx="6" fill="#EEF5FF" stroke="#B3D7FF"/>
+              <text x="198" y="365" font-size="11" class="t-blue w-500">📦 折叠大字段: SVG 源码 · 184 行 · 6.4 KB  |  点击展开 ▾</text>
+              <text x="68" y="394">}</text>
+              <text x="52" y="416">]</text>
+              <text x="36" y="428" fill="#1F2329">}</text>
+            </g>
+
+            <!-- Section 2: Response Result -->
+            <text x="20" y="468" font-size="12" class="t-dark w-700">Response Result (格式化出参)</text>
+            <rect x="20" y="480" width="702" height="250" rx="8" fill="#FAFAFB" stroke="#E5E7EB"/>
+            <g class="mono" font-size="12">
+              <text x="36" y="508" fill="#1F2329">{</text>
+              <text x="52" y="532"><tspan fill="#0550AE">"ok"</tspan>: <tspan fill="#07C160">true</tspan>,</text>
+              <text x="52" y="556"><tspan fill="#0550AE">"version"</tspan>: <tspan fill="#953800">5</tspan>,</text>
+              <text x="52" y="580"><tspan fill="#0550AE">"xmlValid"</tspan>: <tspan fill="#07C160">true</tspan>,</text>
+              <text x="52" y="604"><tspan fill="#0550AE">"sanitizedScriptCount"</tspan>: <tspan fill="#953800">0</tspan>,</text>
+              <text x="52" y="628"><tspan fill="#0550AE">"detectedLinks"</tspan>: [</text>
+              <text x="72" y="652" fill="#0A3069">"./room-detail.svg", "./device-panel.svg", "../settings/profile.svg"</text>
+              <text x="52" y="676">],</text>
+              <text x="52" y="700"><tspan fill="#0550AE">"orphanStatus"</tspan>: <tspan fill="#0A3069">"connected"</tspan></text>
+              <text x="36" y="722" fill="#1F2329">}</text>
+            </g>
+          </g>
+        </svg>`
+      }
+    ];
+
+    // =========================================================================
+    // INTERACTIVE VIEWER SHELL STATE & LOGIC
+    // =========================================================================
+    let currentView = 'workspace-tree.svg'; // 'overview' or screen.id
+    let historyStack = ['workspace-tree.svg'];
+    let zoomMode = 'fit'; // 'fit' or numeric scale
+    let customScale = 1;
+    let hotspotsEnabled = false;
+    let toastTimer = null;
+
+    const tabsContainer = document.getElementById('screen-tabs');
+    const singleStage = document.getElementById('single-stage');
+    const overviewGrid = document.getElementById('overview-grid');
+    const viewport = document.getElementById('viewport');
+    const btnBack = document.getElementById('btn-back');
+    const btnHotspots = document.getElementById('btn-hotspots');
+    const hotspotDot = document.getElementById('hotspot-dot');
+    const zoomControls = document.getElementById('zoom-controls');
+
+    function showToast(msg) {
+      const toast = document.getElementById('toast');
+      document.getElementById('toast-text').textContent = msg;
+      toast.classList.remove('opacity-0', 'translate-y-3');
+      toast.classList.add('opacity-100', 'translate-y-0');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toast.classList.add('opacity-0', 'translate-y-3');
+        toast.classList.remove('opacity-100', 'translate-y-0');
+      }, 2400);
+    }
+
+    function renderTabs() {
+      const items = [
+        { id: 'overview', label: '全部总览 (6页)' },
+        ...SCREENS.map(s => ({ id: s.id, label: s.tabLabel }))
+      ];
+      tabsContainer.innerHTML = items.map(item => {
+        const active = currentView === item.id;
+        return `<button data-tab="${item.id}" class="px-2.5 h-7 rounded-md whitespace-nowrap transition ${
+          active
+            ? 'bg-[#EEF5FF] text-[#007AFF] font-semibold'
+            : 'text-[#646A73] hover:bg-[#F7F8FA] hover:text-[#1F2329]'
+        }">${item.label}</button>`;
+      }).join('');
+
+      tabsContainer.querySelectorAll('button').forEach(btn => {
+        btn.addEventListener('click', () => navigateTo(btn.dataset.tab, false));
+      });
+    }
+
+    function applyZoom() {
+      if (currentView === 'overview') return;
+      const availW = viewport.clientWidth - 48;
+      const availH = viewport.clientHeight - 48;
+      let scale = customScale;
+      if (zoomMode === 'fit') {
+        scale = Math.min(availW / 1440, availH / 900, 1);
+        scale = Math.max(scale, 0.35);
+      }
+      singleStage.style.width = `${1440 * scale}px`;
+      singleStage.style.height = `${900 * scale}px`;
+      const svgEl = singleStage.querySelector('svg');
+      if (svgEl) {
+        svgEl.style.width = '100%';
+        svgEl.style.height = '100%';
+        svgEl.style.display = 'block';
+      }
+    }
+
+    function bindSvgLinks(container) {
+      container.querySelectorAll('a[data-nav]').forEach(link => {
+        link.addEventListener('click', (e) => {
+          e.preventDefault();
+          const target = link.getAttribute('data-nav');
+          if (target && SCREENS.some(s => s.id === target)) {
+            navigateTo(target, true);
+          }
+        });
+      });
+    }
+
+    function renderView() {
+      renderTabs();
+      btnBack.disabled = historyStack.length <= 1;
+
+      if (currentView === 'overview') {
+        singleStage.classList.add('hidden');
+        overviewGrid.classList.remove('hidden');
+        zoomControls.classList.add('invisible');
+
+        overviewGrid.innerHTML = SCREENS.map(s => `
+          <div class="bg-white rounded-xl border border-[#E5E7EB] shadow-sm hover:shadow-md hover:border-[#B3D7FF] transition overflow-hidden flex flex-col cursor-pointer group" data-open="${s.id}">
+            <div class="aspect-[16/10] bg-[#F5F6F8] border-b border-[#E5E7EB] overflow-hidden relative">
+              <div class="w-full h-full pointer-events-none">${s.svg.replace('width="1440" height="900"', 'width="100%" height="100%"')}</div>
+            </div>
+            <div class="p-3.5 flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <div class="text-sm font-semibold text-[#1F2329] group-hover:text-[#007AFF] truncate transition">${s.title}</div>
+                <div class="text-xs text-[#646A73] truncate mt-0.5">${s.desc}</div>
+              </div>
+              <span class="px-2 py-0.5 rounded bg-[#F7F8FA] border border-[#E5E7EB] text-[11px] font-mono text-[#646A73] shrink-0">${s.id}</span>
+            </div>
+          </div>
+        `).join('');
+
+        overviewGrid.querySelectorAll('[data-open]').forEach(card => {
+          card.addEventListener('click', () => navigateTo(card.dataset.open, false));
+        });
+      } else {
+        overviewGrid.classList.add('hidden');
+        singleStage.classList.remove('hidden');
+        zoomControls.classList.remove('invisible');
+
+        const screen = SCREENS.find(s => s.id === currentView) || SCREENS[0];
+        singleStage.innerHTML = screen.svg;
+        bindSvgLinks(singleStage);
+        applyZoom();
+      }
+    }
+
+    function navigateTo(targetId, fromSvgLink) {
+      if (targetId === currentView) return;
+      currentView = targetId;
+      if (historyStack[historyStack.length - 1] !== targetId) {
+        historyStack.push(targetId);
+      }
+      renderView();
+      if (fromSvgLink) {
+        showToast(`已通过 SVG 内部跳链跳转至 ${targetId}`);
+      }
+    }
+
+    // Back button
+    btnBack.addEventListener('click', () => {
+      if (historyStack.length > 1) {
+        historyStack.pop();
+        currentView = historyStack[historyStack.length - 1];
+        renderView();
+      }
+    });
+
+    // Zoom controls
+    document.getElementById('btn-zoom-fit').addEventListener('click', () => { zoomMode = 'fit'; applyZoom(); });
+    document.getElementById('btn-zoom-100').addEventListener('click', () => { zoomMode = 'custom'; customScale = 1; applyZoom(); });
+    document.getElementById('btn-zoom-in').addEventListener('click', () => {
+      if (zoomMode === 'fit') customScale = Math.min((viewport.clientWidth - 48) / 1440, 1);
+      zoomMode = 'custom';
+      customScale = Math.min(customScale + 0.15, 1.8);
+      applyZoom();
+    });
+    document.getElementById('btn-zoom-out').addEventListener('click', () => {
+      if (zoomMode === 'fit') customScale = Math.min((viewport.clientWidth - 48) / 1440, 1);
+      zoomMode = 'custom';
+      customScale = Math.max(customScale - 0.15, 0.35);
+      applyZoom();
+    });
+
+    // Hotspots toggle
+    btnHotspots.addEventListener('click', () => {
+      hotspotsEnabled = !hotspotsEnabled;
+      singleStage.classList.toggle('highlight-hotspots', hotspotsEnabled);
+      btnHotspots.classList.toggle('border-[#007AFF]', hotspotsEnabled);
+      btnHotspots.classList.toggle('bg-[#EEF5FF]', hotspotsEnabled);
+      btnHotspots.classList.toggle('text-[#007AFF]', hotspotsEnabled);
+      hotspotDot.classList.toggle('bg-[#007AFF]', hotspotsEnabled);
+      hotspotDot.classList.toggle('bg-[#C2C8D0]', !hotspotsEnabled);
+      showToast(hotspotsEnabled ? '已高亮所有可点击跳转的 SVG 热区' : '已关闭热区高亮');
+    });
+
+    // Source Modal
+    const sourceModal = document.getElementById('source-modal');
+    const sourcePre = document.getElementById('source-code-pre');
+    const modalFilename = document.getElementById('modal-filename');
+
+    document.getElementById('btn-source').addEventListener('click', () => {
+      const screen = SCREENS.find(s => s.id === currentView) || SCREENS[1];
+      modalFilename.textContent = screen.id;
+      sourcePre.textContent = screen.svg.trim();
+      sourceModal.classList.remove('hidden');
+    });
+
+    document.getElementById('btn-close-modal').addEventListener('click', () => {
+      sourceModal.classList.add('hidden');
+    });
+    sourceModal.addEventListener('click', (e) => {
+      if (e.target === sourceModal) sourceModal.classList.add('hidden');
+    });
+
+    // Copy Source (iframe-safe execCommand fallback)
+    document.getElementById('btn-copy-source').addEventListener('click', () => {
+      const text = sourcePre.textContent;
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        showToast(`已复制 ${modalFilename.textContent} 完整独立 SVG 源码`);
+      } catch (err) {
+        showToast('复制失败，请手动选中复制');
+      }
+      document.body.removeChild(ta);
+    });
+
+    // Download .svg
+    document.getElementById('btn-download').addEventListener('click', () => {
+      const screen = SCREENS.find(s => s.id === currentView) || SCREENS[1];
+      const blob = new Blob([screen.svg.trim()], { type: 'image/svg+xml;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = screen.id;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast(`正在下载独立文件 ${screen.id}`);
+    });
+
+    window.addEventListener('resize', applyZoom);
+
+    // Init
+    window.onload = () => {
+      renderView();
+    };
+  </script>
+</body>
+</html>

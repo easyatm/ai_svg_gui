@@ -1,0 +1,22 @@
+{
+    "chat.mcp.serverSampling": {
+        "MCP测试文件夹/.mcp.json: gui_mcp": {
+            "allowedModels": [
+                "copilot/auto",
+                "agent-host-copilotcli:cliproxyapi/openai::gpt-6-luna(high)",
+                "agent-host-copilotcli:cliproxyapi/openai::gpt-6-luna(low)",
+                "agent-host-copilotcli:cliproxyapi/openai::gpt-6-luna(medium)",
+                "agent-host-copilotcli:cliproxyapi/openai::gpt-6-luna(none)",
+                "agent-host-copilotcli:cliproxyapi/openai::gpt-6.2-astra(high)",
+                "agent-host-copilotcli:cliproxyapi/openai::gpt-6.2-astra(low)",
+                "agent-host-copilotcli:cliproxyapi/openai::gpt-6.2-astra(medium)",
+                "agent-host-copilotcli:cliproxyapi/openai::gpt-6.2-sol(high)",
+                "agent-host-copilotcli:cliproxyapi/openai::gpt-6.2-sol(low)",
+                "agent-host-copilotcli:cliproxyapi/openai::gpt-6.2-sol(medium)",
+                "agent-host-copilotcli:cliproxyapi/moonshot::kimi-k3.1-pro",
+                "agent-host-copilotcli:cliproxyapi/moonshot::kimi-k3.1-pro-highspeed",
+                "agent-host-copilotcli:auto"
+            ]
+        }
+    }
+}

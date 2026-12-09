@@ -1,0 +1,121 @@
+@import "tailwindcss";
+
+:root {
+  --bg-app: #F5F6F8;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #F7F8FA;
+  --bg-muted: #F2F3F5;
+  --bg-canvas: #E5E8ED;
+  --dot-color: #CBD2DC;
+  --border-color: #E5E7EB;
+  --text-primary: #1F2329;
+  --text-secondary: #646A73;
+  --text-muted: #8F959E;
+  --accent: #007AFF;
+  --accent-soft: #EEF5FF;
+  --accent-border: #B3D7FF;
+}
+
+html.dark {
+  --bg-app: #0F141B;
+  --bg-surface: #171D26;
+  --bg-subtle: #1E2631;
+  --bg-muted: #26303E;
+  --bg-canvas: #11161E;
+  --dot-color: #2A3544;
+  --border-color: #2B3544;
+  --text-primary: #F1F5F9;
+  --text-secondary: #94A3B8;
+  --text-muted: #64748B;
+  --accent: #3B82F6;
+  --accent-soft: rgba(59, 130, 246, 0.16);
+  --accent-border: rgba(59, 130, 246, 0.4);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Inter", sans-serif;
+  background-color: var(--bg-app);
+  color: var(--text-primary);
+}
+
+.app-surface {
+  background-color: var(--bg-surface);
+}
+.app-subtle {
+  background-color: var(--bg-subtle);
+}
+.app-muted {
+  background-color: var(--bg-muted);
+}
+.app-border {
+  border-color: var(--border-color);
+}
+.app-text {
+  color: var(--text-primary);
+}
+.app-text-sec {
+  color: var(--text-secondary);
+}
+.app-text-muted {
+  color: var(--text-muted);
+}
+
+.stage-dots {
+  background-color: var(--bg-canvas);
+  background-image: radial-gradient(var(--dot-color) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+/* 可点击热区高亮模式 */
+.highlight-hotspots svg a,
+.highlight-hotspots svg [data-action="back"] {
+  outline: 2px dashed #007AFF;
+  outline-offset: 2px;
+  animation: hotspotPulse 1.8s ease-in-out infinite;
+}
+
+.svg-render-container svg {
+  display: block;
+}
+
+.svg-render-container svg a,
+.svg-render-container svg [data-action="back"] {
+  cursor: pointer;
+}
+
+.svg-render-container svg a:hover {
+  opacity: 0.86;
+}
+
+@keyframes hotspotPulse {
+  0%, 100% {
+    filter: drop-shadow(0 0 2px rgba(0, 122, 255, 0.35));
+  }
+  50% {
+    filter: drop-shadow(0 0 7px rgba(0, 122, 255, 0.78));
+  }
+}
+
+/* 细滚动条 */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #C8CDD5;
+  border-radius: 4px;
+}
+html.dark ::-webkit-scrollbar-thumb {
+  background: #3B4656;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #A8B0BC;
+}

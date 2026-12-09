@@ -1,0 +1,85 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "安装前后端依赖",
+      "type": "shell",
+      "command": "npm install; npm --prefix web install",
+      "problemMatcher": []
+    },
+    {
+      "label": "开发模式启动 (前后端)",
+      "type": "npm",
+      "script": "dev",
+      "isBackground": true,
+      "group": {
+        "kind": "build",
+        "isDefault": false
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "仅启动后端开发服务",
+      "type": "npm",
+      "script": "dev:server",
+      "isBackground": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "仅启动前端开发服务",
+      "type": "npm",
+      "script": "dev:web",
+      "isBackground": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "全量类型检查",
+      "type": "npm",
+      "script": "typecheck",
+      "group": "test",
+      "problemMatcher": ["$tsc"]
+    },
+    {
+      "label": "构建全量项目",
+      "type": "npm",
+      "script": "build",
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      },
+      "problemMatcher": ["$tsc"]
+    },
+    {
+      "label": "构建前端产物",
+      "type": "npm",
+      "script": "build:web",
+      "problemMatcher": ["$tsc"]
+    },
+    {
+      "label": "构建服务端产物",
+      "type": "npm",
+      "script": "build:server",
+      "problemMatcher": ["$tsc"]
+    },
+    {
+      "label": "启动生产服务 (31209)",
+      "type": "npm",
+      "script": "start",
+      "isBackground": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "构建并启动生产服务 (31209)",
+      "dependsOn": ["构建全量项目", "启动生产服务 (31209)"],
+      "dependsOrder": "sequence",
+      "problemMatcher": []
+    },
+    {
+      "label": "打包为 1Panel 可部署项目",
+      "type": "npm",
+      "script": "package:1panel",
+      "group": "build",
+      "problemMatcher": ["$tsc"]
+    }
+  ]
+}
